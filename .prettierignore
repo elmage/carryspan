@@ -1,0 +1,12 @@
+node_modules
+dist
+coverage
+pnpm-lock.yaml
+.claude
+.vscode
+.env*
+.worklog
+data
+docs
+*.md
+src/db/migrations
