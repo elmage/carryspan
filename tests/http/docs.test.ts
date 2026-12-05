@@ -1,6 +1,7 @@
 import type { RouteOptions } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import pkg from '../../package.json' with { type: 'json' };
 import { type App, buildApp, createServer, registerApp } from '../../src/http/app.ts';
 
 interface SpecResponse {
@@ -12,6 +13,7 @@ interface SpecOperation {
 }
 
 interface Spec {
+  readonly info?: { readonly version?: string };
   readonly paths?: Record<string, Record<string, SpecOperation> | undefined>;
 }
 
@@ -57,6 +59,14 @@ describe('OpenAPI docs', () => {
     expect(response.statusCode).toBe(200);
     expect(schema).toMatchObject({ type: 'object', properties: { status: {} } });
     expect(JSON.stringify(schema)).toContain('"ok"');
+  });
+
+  it('reports the package.json version as the API version', async () => {
+    const app = await build();
+
+    const spec = (await app.inject({ method: 'GET', url: '/docs/json' })).json<Spec>();
+
+    expect(spec.info?.version).toBe(pkg.version);
   });
 
   it('lists every registered route in the spec with a response schema', async () => {
