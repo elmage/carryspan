@@ -90,7 +90,7 @@ Copy the block below once per decision.
 - **Choice:** Deny rules for .env, sandbox read denial, ANTHROPIC_API_KEY hidden from sandboxed commands, the key only in .env loaded by the app, gitleaks pre-commit hook, added with the scaffold.
 - **Why:** Each layer closes a path the others leave open, per Proxify's canary tests. Trade-off: Claude cannot run the app against the real API, so I run live checks myself.
 - **Agent's role:** Claude wrote the settings and hooks from my spec; I reviewed each file and ran the canary test. A Claude Code review pass found gaps in the hooks (unprotected files, fail-open guards); I had them fixed and re-checked.
-- **Commits:**
+- **Commits:** 3830030
 - **Looking back:**
 
 ### D5. SQLite via Drizzle for storage
