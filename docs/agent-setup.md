@@ -59,6 +59,8 @@ Challenge brief: docs/brief.md.
 - Tests live in tests/ mirroring src/. Domain logic is written test-first.
 - An LLM feature ships with: Zod schema, validator, fallback, fault-injection test, one log line.
 - web/ runs Svelte 5 in forced runes mode (compilerOptions.runes: true in svelte.config.js). Svelte 4 syntax (export let, $:, on:click) fails pnpm typecheck.
+- Names say what a thing is or does; no abbreviations. Small functions with one job.
+- Comments explain why, never what: non-obvious decisions, constraints, workarounds. No comments that restate the code, no commented-out code.
 
 ## Decision log
 
@@ -250,6 +252,7 @@ Check the staged diff against AGENTS.md and modern TypeScript on Node.js: no any
 typed errors, Zod at every boundary, pure code in src/domain, named exports, tests for new behavior.
 In web/, idiomatic Svelte 5: typed $props, $derived rather than $effect for computed values, no business logic in components.
 Report each finding as file:line, problem, fix, severity (high, medium, low). Say "no findings" when clean.
+Naming and comments: flag names that need a comment to be understood, comments that restate the code, and commented-out code.
 ```
 
 ## 9. .claude/agents/failure-auditor.md (verbatim)

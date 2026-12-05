@@ -30,6 +30,8 @@ Challenge brief: docs/brief.md.
 - Tests live in tests/ mirroring src/. Domain logic is written test-first.
 - An LLM feature ships with: Zod schema, validator, fallback, fault-injection test, one log line.
 - web/ runs Svelte 5 in forced runes mode (compilerOptions.runes: true in svelte.config.js). Svelte 4 syntax (export let, $:, on:click) fails pnpm typecheck.
+- Names say what a thing is or does; no abbreviations. Small functions with one job.
+- Comments explain why, never what: non-obvious decisions, constraints, workarounds. No comments that restate the code, no commented-out code.
 
 ## Decision log
 
