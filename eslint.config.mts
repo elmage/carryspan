@@ -21,6 +21,37 @@ const DOMAIN_BOUNDARY = {
   group: ['**/agent', '**/agent/**', '**/db', '**/db/**', '**/http', '**/http/**'],
   message: 'src/domain is pure: no imports from agent, db or http (AGENTS.md).',
 };
+const DOMAIN_IO_BOUNDARY = {
+  group: [
+    'node:fs',
+    'node:fs/**',
+    'fs',
+    'fs/**',
+    'node:net',
+    'net',
+    'node:http',
+    'node:https',
+    'https',
+    'node:http2',
+    'http2',
+    'node:child_process',
+    'child_process',
+    'node:dgram',
+    'dgram',
+    'node:dns',
+    'dns',
+    'node:tls',
+    'tls',
+    'fastify',
+    'fastify-*',
+    '@fastify/**',
+    'drizzle-orm',
+    'drizzle-orm/**',
+    'drizzle-kit',
+    'better-sqlite3',
+  ],
+  message: 'src/domain has no I/O: no file system, network or database libraries (AGENTS.md).',
+};
 
 export default defineConfig(
   globalIgnores([
@@ -57,6 +88,11 @@ export default defineConfig(
   },
   {
     files: ['src/domain/**/*.{ts,mts,cts}'],
-    rules: { 'no-restricted-imports': ['error', { patterns: [SDK_BOUNDARY, DOMAIN_BOUNDARY] }] },
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        { patterns: [SDK_BOUNDARY, DOMAIN_BOUNDARY, DOMAIN_IO_BOUNDARY] },
+      ],
+    },
   },
 );

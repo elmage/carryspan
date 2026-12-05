@@ -23,6 +23,31 @@ const FLAGGED: readonly Case[] = [
   ['http importing the SDK', 'src/http/__probe__.ts', "import '@anthropic-ai/sdk';"],
   ['db importing the SDK', 'src/db/__probe__.ts', "import '@anthropic-ai/sdk';"],
   ['a test importing the SDK', 'tests/agent/__probe__.test.ts', "import '@anthropic-ai/sdk';"],
+  ['domain importing node:fs', 'src/domain/__probe__.ts', "import 'node:fs';"],
+  ['domain importing a node:fs subpath', 'src/domain/__probe__.ts', "import 'node:fs/promises';"],
+  ['domain importing an fs subpath', 'src/domain/__probe__.ts', "import 'fs/promises';"],
+  ['domain importing node:http', 'src/domain/__probe__.ts', "import 'node:http';"],
+  ['domain importing node:net', 'src/domain/__probe__.ts', "import 'node:net';"],
+  ['domain importing fs without the prefix', 'src/domain/__probe__.ts', "import 'fs';"],
+  [
+    'domain importing node:child_process',
+    'src/domain/__probe__.ts',
+    "import 'node:child_process';",
+  ],
+  ['domain importing fastify', 'src/domain/__probe__.ts', "import 'fastify';"],
+  [
+    'domain importing a fastify-* package',
+    'src/domain/__probe__.ts',
+    "import 'fastify-type-provider-zod';",
+  ],
+  ['domain importing a @fastify package', 'src/domain/__probe__.ts', "import '@fastify/swagger';"],
+  ['domain importing drizzle-orm', 'src/domain/__probe__.ts', "import 'drizzle-orm';"],
+  [
+    'domain importing a drizzle-orm subpath',
+    'src/domain/__probe__.ts',
+    "import 'drizzle-orm/better-sqlite3';",
+  ],
+  ['domain importing better-sqlite3', 'src/domain/__probe__.ts', "import 'better-sqlite3';"],
 ];
 
 const ALLOWED: readonly Case[] = [
@@ -31,6 +56,9 @@ const ALLOWED: readonly Case[] = [
   ['domain importing domain', 'src/domain/__probe__.ts', "import './order.ts';"],
   ['domain importing zod', 'src/domain/__probe__.ts', "import { z } from 'zod';"],
   ['http importing db', 'src/http/__probe__.ts', "import '../db/client.ts';"],
+  ['http importing fastify', 'src/http/__probe__.ts', "import 'fastify';"],
+  ['domain importing node:path', 'src/domain/__probe__.ts', "import 'node:path';"],
+  ['domain importing node:assert', 'src/domain/__probe__.ts', "import 'node:assert';"],
 ];
 
 const ROOT = join(import.meta.dirname, '../..');
