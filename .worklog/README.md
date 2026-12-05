@@ -33,47 +33,65 @@ The first command should list the commits for that decision. The second should s
 
 ## About your build
 
-| | |
-|---|---|
-| Stack you built in | |
-| Interface (API, CLI, UI, other) | |
-| Coding agent(s) and model(s) | |
-| LLM used in the agent feature | |
-| Extensions built, if any | |
+|                                 |                                                                           |
+| ------------------------------- | ------------------------------------------------------------------------- |
+| Stack you built in              | TypeScript (Node.js)                                                      |
+| Interface (API, CLI, UI, other) | HTTP API with OpenAPI docs, thin Svelte UI                                |
+| Coding agent(s) and model(s)    | Claude Code (Opus 5.5, Sonnet 5.5)                                        |
+| LLM used in the agent feature   | Claude Haiku 5.5 (goal mapping), Claude Sonnet 5.5 (plan personalization) |
+| Extensions built, if any        |                                                                           |
 
 ## Decisions
 
 Copy the block below once per decision.
 
-### D1. Title of the decision
-
-- **When:** day 1, 2, 3, 4 or 5
-- **Area:** for example architecture, data, testing, tooling, interface, agent setup
-- **Context:** what problem or question you faced
-- **Options considered:** the alternatives you weighed, at least two
-- **Choice:** what you went with
-- **Why:** the reasons, including trade-offs you accepted
-- **Agent's role:** what you asked your coding agent to do here, and where you steered, corrected or overruled it
-- **Commits:** short hashes of the commits tagged `Decision: D1`, filled in as you go
-- **Looking back:** would you decide the same way? What would you change with more time?
-
----
-
-### Example
-
-*Delete this example before you submit.*
-
-### D1. Use one shared formatter config instead of editor defaults
+### D1. Build in TypeScript on Node.js, not Python
 
 - **When:** day 1
 - **Area:** tooling
-- **Context:** files written by the agent and by me were formatted differently, which made diffs noisy.
-- **Options considered:** rely on editor defaults; add a formatter with a config file in the repo.
-- **Choice:** a formatter with a config file, run before every commit.
-- **Why:** clean diffs make the agent's changes easier to review. Trade-off: one extra setup step.
-- **Agent's role:** I asked the agent to add the config and reformat the repo, then checked that only whitespace changed.
-- **Commits:** `a1b2c3d`, `e4f5a6b`
-- **Looking back:** same choice. I'd set it up before the first commit next time.
+- **Context:** From my PHP home stack, the Close tier allows TypeScript (Node.js) or Python. Both are scored the same way.
+- **Options considered:** TypeScript on Node.js with Fastify; Python with FastAPI.
+- **Choice:** TypeScript on Node.js 26 with Fastify and Zod.
+- **Why:** Idiom is scored, and I review Node code faster and more critically than Python, so I can check the agent's output properly in three days. Trade-off: less new-stack learning for me.
+- **Agent's role:** I had Claude read the starter kit and compare both stacks against the scoring rules. I made the call.
+- **Commits:**
+- **Looking back:**
+
+### D2. Deterministic core, with the LLM as an optional layer
+
+- **When:** day 1
+- **Area:** architecture
+- **Context:** The agent feature is judged partly on what happens when an LLM call fails, and the skill graph has no prerequisites, levels or effort.
+- **Options considered:** the LLM generates the whole path; a deterministic planner with an LLM layer that personalizes it.
+- **Choice:** Gap, ordering and progress are pure functions. Claude maps goals and personalizes plans behind one interface, with a deterministic fallback.
+- **Why:** All five capabilities work without the API, failures degrade to a labeled baseline instead of an error, and the domain is testable offline. Trade-off: two implementations of the planner interface.
+- **Agent's role:** I had Claude (in chat, during planning) research the brief and propose an architecture. It suggested a deterministic core with the LLM as an optional layer. I accepted it because the app keeps working when the API fails or there's no key. Claude Code implements it from day 1.
+- **Commits:**
+- **Looking back:**
+
+### D3. HTTP API first, thin UI last
+
+- **When:** day 1
+- **Area:** interface
+- **Context:** Any interface is allowed, and the video must show all five capabilities clearly.
+- **Options considered:** CLI only; HTTP API plus a thin UI; a full single-page app. For the UI itself: Svelte or Vue.
+- **Choice:** Fastify API with OpenAPI docs first, a thin Svelte UI.
+- **Why:** The API is testable with app.inject and demoable through Swagger if time runs out; a UI makes the video easier to follow. Svelte over Vue because I'm currently doing a deep dive into Svelte 5 and I'm sure there's much to learn from the generated code. Trade-off: UI polish comes last.
+- **Agent's role:** Claude (chat) proposed an API-first build with a thin Vue UI. I overruled the framework and chose Svelte for learning purposes. Claude Code will build the UI on day 3.
+- **Commits:**
+- **Looking back:**
+
+### D4. Keep secrets out of the agent's reach in layers
+
+- **When:** day 1
+- **Area:** agent setup
+- **Context:** No secret may reach the repo, the logs or stored data, and Claude Code transcripts keep whatever the agent reads in plain text.
+- **Options considered:** .gitignore plus instructions in AGENTS.md; enforcement through permissions, the sandbox and env-var hiding.
+- **Choice:** Deny rules for .env, sandbox read denial, ANTHROPIC_API_KEY hidden from sandboxed commands, the key only in .env loaded by the app, gitleaks pre-commit hook, added with the scaffold.
+- **Why:** Each layer closes a path the others leave open, per Proxify's canary tests. Trade-off: Claude cannot run the app against the real API, so I run live checks myself.
+- **Agent's role:** Claude wrote the settings and hooks from my spec; I reviewed each file and ran the canary test. A Claude Code review pass found gaps in the hooks (unprotected files, fail-open guards); I had them fixed and re-checked.
+- **Commits:**
+- **Looking back:**
 
 ## Anything else
 

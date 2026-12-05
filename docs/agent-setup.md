@@ -7,17 +7,18 @@ Task for Claude Code: create the coding-agent configuration below. Plan first an
 - In scope: the 11 files in the table below.
 - Out of scope: application code, `package.json`, dependencies, CI. They come in the scaffold task.
 - Do not read `.env` or print environment variables.
-- Files marked "verbatim" are written exactly as given. Hook scripts follow their behavior specs: small, dependency-free Node ESM.
+- Files marked "verbatim" are written exactly as given. Hook scripts follow their behavior specs: small, dependency-free TypeScript ESM.
+- Write `.claude/settings.json` last, after the hook scripts exist, so no hook ever points at a missing file.
 
 | #   | Path                                   | How           |
 | --- | -------------------------------------- | ------------- |
 | 1   | `AGENTS.md`                            | Verbatim      |
 | 2   | `CLAUDE.md`                            | Verbatim      |
 | 3   | `.claude/settings.json`                | Verbatim      |
-| 4   | `.claude/hooks/protect-configs.mjs`    | Behavior spec |
-| 5   | `.claude/hooks/guard-git.mjs`          | Behavior spec |
-| 6   | `.claude/hooks/lint-and-format.mjs`    | Behavior spec |
-| 7   | `.claude/hooks/verify.mjs`             | Behavior spec |
+| 4   | `.claude/hooks/protect-configs.mts`    | Behavior spec |
+| 5   | `.claude/hooks/guard-git.mts`          | Behavior spec |
+| 6   | `.claude/hooks/lint-and-format.mts`    | Behavior spec |
+| 7   | `.claude/hooks/verify.mts`             | Behavior spec |
 | 8   | `.claude/agents/idiom-reviewer.md`     | Verbatim      |
 | 9   | `.claude/agents/failure-auditor.md`    | Verbatim      |
 | 10  | `.claude/skills/decision-log/SKILL.md` | Verbatim      |
@@ -26,9 +27,9 @@ Task for Claude Code: create the coding-agent configuration below. Plan first an
 ## 1. AGENTS.md (verbatim)
 
 ```markdown
-# Pathfinder: personal learning paths from a skill graph
+# Carryspan: personal learning paths from a skill graph
 
-TypeScript on Node.js 26. Fastify 5, Zod 4, SQLite (Drizzle + better-sqlite3), Vitest, thin Vue 3 UI.
+TypeScript on Node.js 26. Fastify 5, Zod 4, SQLite (Drizzle + better-sqlite3), Vitest, thin Svelte 5 UI (Vite, static build served by Fastify).
 Claude API through @anthropic-ai/sdk. The app must work with no API key: every LLM feature has a deterministic fallback.
 Challenge brief: docs/brief.md.
 
@@ -36,7 +37,7 @@ Challenge brief: docs/brief.md.
 
 - pnpm dev: API + UI with reload
 - pnpm test: unit and HTTP tests (vitest run), no network, no API key
-- pnpm typecheck: tsc --noEmit
+- pnpm typecheck: tsc --noEmit, plus svelte-check --fail-on-warnings for web/
 - pnpm lint: eslint + prettier --check
 - pnpm eval: goal-mapping evals against the real API (needs .env; the human runs it)
 
@@ -46,15 +47,18 @@ Challenge brief: docs/brief.md.
 - src/agent: the only place that imports the Anthropic SDK. Every call goes through the PlannerAgent port and has a fallback. Read docs/agent.md first.
 - src/db: Drizzle schema, migrations, repositories.
 - src/http: thin Fastify routes; Zod schemas are the contract. API JSON is camelCase.
+- web/: Svelte 5 UI. It talks to the service only through the HTTP API: no SvelteKit server, no business logic in the UI.
 - data/skills.json is read-only input from the kit. Extra prerequisite edges live in data/skill-overlay.json.
 
 ## Conventions
 
-- ESM, named exports, kebab-case file names, no default exports.
+- ESM, named exports, kebab-case file names, no default exports. Exception: Svelte components in web/ are PascalCase .svelte files, imported as defaults.
+- TypeScript everywhere the tool allows: .ts, .mts, .cts, and `<script lang="ts">` in .svelte files.
 - Strict types: no any; no non-null assertion without a comment saying why.
 - Services throw typed errors; one Fastify error handler maps them to responses.
 - Tests live in tests/ mirroring src/. Domain logic is written test-first.
 - An LLM feature ships with: Zod schema, validator, fallback, fault-injection test, one log line.
+- web/ runs Svelte 5 in forced runes mode (compilerOptions.runes: true in svelte.config.js). Svelte 4 syntax (export let, $:, on:click) fails pnpm typecheck.
 
 ## Decision log
 
@@ -64,7 +68,7 @@ Challenge brief: docs/brief.md.
 ## Do not
 
 - Read .env or print environment variables. No secrets in code, logs, fixtures, the DB or commit messages.
-- Edit lint, TypeScript, Prettier, Vitest, Drizzle, CI or .claude config without asking. A hook enforces this.
+- Edit package.json, .gitignore, lint, TypeScript, Prettier, Vite, Svelte, Vitest, Drizzle, CI or .claude config without asking. A hook enforces this.
 - Add or install dependencies yourself. Name the packages and the human installs them.
 - Rewrite git history: no rebase, no amend, no force-push.
 - Use tool_choice any/tool, or temperature/top_p/top_k, with Claude Sonnet 5.5 or Opus 5.5: both return 400.
@@ -88,6 +92,8 @@ Challenge brief: docs/brief.md.
 ## 3. .claude/settings.json (verbatim)
 
 `attribution.commit` is empty so Claude Code adds no Co-Authored-By trailer: the kit wants the `Decision: Dn` trailer on the last line. The agent's role is recorded in each decision log entry instead.
+
+The `git commit --amend` and `git reset --hard` deny rules are a permission-layer backstop. They match the command text in two positions only (right after the subcommand, or later in the argument list), and `guard-git` (file 5) covers every position.
 
 ```json
 {
@@ -113,7 +119,11 @@ Challenge brief: docs/brief.md.
       "Read(./.env)",
       "Read(./.env.*)",
       "Bash(git push --force *)",
-      "Bash(git rebase *)"
+      "Bash(git rebase *)",
+      "Bash(git commit --amend *)",
+      "Bash(git commit * --amend*)",
+      "Bash(git reset --hard *)",
+      "Bash(git reset * --hard*)"
     ]
   },
   "sandbox": {
@@ -132,7 +142,7 @@ Challenge brief: docs/brief.md.
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/protect-configs.mjs\""
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/protect-configs.mts\""
           }
         ]
       },
@@ -142,7 +152,7 @@ Challenge brief: docs/brief.md.
           {
             "type": "command",
             "if": "Bash(git *)",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-git.mjs\""
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-git.mts\""
           }
         ]
       }
@@ -153,7 +163,7 @@ Challenge brief: docs/brief.md.
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/lint-and-format.mjs\""
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/lint-and-format.mts\""
           }
         ]
       }
@@ -163,7 +173,8 @@ Challenge brief: docs/brief.md.
         "hooks": [
           {
             "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/verify.mjs\""
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/verify.mts\"",
+            "timeout": 120
           }
         ]
       }
@@ -174,44 +185,50 @@ Challenge brief: docs/brief.md.
 
 ## Hook contract (applies to files 4 to 7)
 
-- Node ESM (`.mjs`), Node built-ins only, no npm dependencies.
+- TypeScript ESM (`.mts`), erasable syntax only, run natively by Node 26. Node built-ins only, no npm dependencies.
 - Read the hook input JSON from stdin. Tool input is under `tool_input`: `file_path` for Write and Edit, `command` for Bash.
 - Resolve paths against `process.env.CLAUDE_PROJECT_DIR`, falling back to `process.cwd()`.
 - Exit 0: allow, nothing to report. Exit 2 with a message on stderr: block the call (PreToolUse), show the message to Claude (PostToolUse), keep Claude working (Stop).
 - Never read `.env`. Never print environment variables.
+- The PreToolUse guards (4 and 5) fail closed: if stdin is not valid JSON they write `<hook>: could not parse hook input as JSON; blocking` to stderr and exit 2. Hook 6 exits 1 in that case (non-blocking), and hook 7 ignores its input.
 
-### 4. protect-configs.mjs (PreToolUse, Write|Edit)
+### 4. protect-configs.mts (PreToolUse, Write|Edit)
 
 | Condition                                                                                                                     | Result                                                                                                                            |
 | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `tool_input.file_path`, relative to the project root, matches a protected pattern and `.claude/unlock-configs` does not exist | stderr: `protect-configs: <path> is protected. Ask the human to create .claude/unlock-configs if this change is intended.` Exit 2 |
 | Anything else                                                                                                                 | Exit 0                                                                                                                            |
 
-Protected patterns: `eslint.config.*`, `tsconfig*.json`, `.prettierrc*`, `prettier.config.*`, `vitest.config.*`, `drizzle.config.*`, `.github/workflows/**`, `.husky/**`, `.claude/settings.json`, `.claude/hooks/**`, `.claude/agents/**`, `.claude/skills/**`.
+Protected patterns. Matched by file name at any depth, so `web/vite.config.ts` counts: `package.json`, `.gitignore`, `eslint.config.*`, `tsconfig*.json`, `.prettierrc*`, `prettier.config.*`, `vite.config.*`, `svelte.config.*`, `vitest.config.*`, `drizzle.config.*`. Anchored at the project root: `.github/workflows/**`, `.husky/**`, `.claude/settings.json`, `.claude/settings.local.json`, `.claude/unlock-configs`, `.claude/hooks/**`, `.claude/agents/**`, `.claude/skills/**`.
 
-### 5. guard-git.mjs (PreToolUse, Bash, only git commands)
+`.claude/unlock-configs` is protected too, so only the human can create it. `.gitignore` is protected because `guard-git` checks named paths only: without that, dropping `.env` from `.gitignore` and then running `git add .` would stage the key. Limits: the hook covers Write and Edit only. A Bash write such as `touch` or a redirect is not covered.
+
+### 5. guard-git.mts (PreToolUse, Bash, only git commands)
 
 Split `tool_input.command` on `&&`, `||`, `;`, `|` and newlines, and check every git segment. Block with exit 2 and stderr `guard-git: <reason>` when a segment:
 
-- pushes with `--force`, `--force-with-lease` or `-f`, in any position
+- pushes with `--force`, `--force-with-lease` or `-f` (alone or in a short flag group such as `-fu`), in any position
+- pushes a `+<refspec>` such as `+main`, which forces the update
+- pulls with `--rebase` or `-r`, or with `--rebase=<value>` other than `--rebase=false`
 - runs `rebase`, `reset --hard`, `filter-branch`, `filter-repo` or `commit --amend`
 - stages a `.env` file other than `.env.example`
+- force-adds with `git add --force` or any short flag group containing `f` (`-f`, `-fA`), which would stage ignored files such as `.env`
 
 Otherwise exit 0.
 
-### 6. lint-and-format.mjs (PostToolUse, Write|Edit)
+### 6. lint-and-format.mts (PostToolUse, Write|Edit)
 
 1. If `node_modules/.bin/prettier` does not exist, exit 0 (the project is not scaffolded yet).
-2. Skip files under `node_modules/`, `dist/` and `.claude/`: exit 0.
-3. If the extension is `.ts .mts .js .mjs .json .md .vue .yml .yaml`, run `prettier --write` on the file.
-4. If the extension is `.ts .mts .vue` and `node_modules/.bin/eslint` exists, run `eslint --fix` on the file.
+2. Skip files inside any `node_modules/`, `dist/` or `.claude/` directory, at any depth: exit 0.
+3. If the extension is `.ts .mts .cts .js .mjs .json .md .svelte .yml .yaml`, run `prettier --write --ignore-unknown` on the file (`.svelte` files are skipped until prettier-plugin-svelte is configured).
+4. If the extension is `.ts .mts .cts .svelte` and `node_modules/.bin/eslint` exists, run `eslint --fix` on the file.
 5. If ESLint still reports errors, print its output (at most 4000 characters) to stderr and exit 2. Otherwise exit 0.
 
-### 7. verify.mjs (Stop)
+### 7. verify.mts (Stop)
 
 1. If `git status --porcelain` prints nothing, exit 0.
 2. If `package.json` is missing or has no `typecheck` or `test` script, exit 0.
-3. Run `pnpm typecheck`, then `pnpm test`. On success, delete `.claude/.verify-attempts` and exit 0.
+3. Run `pnpm typecheck`, then `pnpm test`. Each script gets 50 seconds, so both fit in the hook's 120 second timeout; a timed-out script counts as a failure whose message starts `timed out after 50s`. On success, delete `.claude/.verify-attempts` and exit 0.
 4. On failure, increment the number in `.claude/.verify-attempts`. At 2 or less, print the last 60 lines of the failing command's output to stderr and exit 2. Above 2, delete the file, print `verify: still failing after 2 rounds; stopping for the human` to stderr and exit 0.
 
 ## 8. .claude/agents/idiom-reviewer.md (verbatim)
@@ -228,6 +245,7 @@ model: sonnet
 You review; you never change files. Use Bash only for git diff, git log, pnpm lint and pnpm typecheck.
 Check the staged diff against AGENTS.md and modern TypeScript on Node.js: no any, no floating promises,
 typed errors, Zod at every boundary, pure code in src/domain, named exports, tests for new behavior.
+In web/, idiomatic Svelte 5: typed $props, $derived rather than $effect for computed values, no business logic in components.
 Report each finding as file:line, problem, fix, severity (high, medium, low). Say "no findings" when clean.
 ```
 
@@ -250,7 +268,8 @@ For every Claude API call under src/agent, confirm that:
 3. stop_reason is checked before parsed_output is used.
 4. One log line per call records request ID, model, latency, tokens, stop reason and outcome, with no prompt text and no secrets.
 5. Nothing outside src/agent imports the Anthropic SDK.
-   Report each gap as file:line, missing guarantee, suggested fix. Say "no gaps" when clean.
+
+Report each gap as file:line, missing guarantee, suggested fix. Say "no gaps" when clean.
 ```
 
 ## 10. .claude/skills/decision-log/SKILL.md (verbatim)
@@ -290,6 +309,6 @@ The change is not done until it has:
 
 ## Done when
 
-- [ ] All 11 files exist, and `node --check` passes for each `.mjs` file.
-- [ ] Each hook script was run once with sample JSON piped to stdin, showing it blocks and allows as specified.
-- [ ] The human confirmed with `/status`, `/hooks` and `claude doctor` that settings and hooks loaded.
+- [ ] All 11 files exist, and each `.mts` hook parses under Node 26 (`node --check`, or `module.stripTypeScriptTypes` if `--check` rejects TypeScript).
+- [ ] Each hook script was run once with sample JSON piped to stdin, showing it blocks and allows as specified (for protect-configs, include `package.json`, a nested file such as `web/vite.config.ts`, `.claude/unlock-configs`, `.claude/settings.local.json` and `.gitignore`; for guard-git, include `git add -f .`, `git pull --rebase` and `git push origin +main`; for both guards, include malformed JSON, which must exit 2).
+- [ ] The human started a fresh session and confirmed with `/status`, `/memory`, `/hooks` and `claude doctor` that settings, CLAUDE.md and hooks loaded.
