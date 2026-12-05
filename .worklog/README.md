@@ -93,6 +93,18 @@ Copy the block below once per decision.
 - **Commits:**
 - **Looking back:**
 
+### D5. SQLite via Drizzle for storage
+
+- **When:** day 1
+- **Area:** data
+- **Context:** Skill profiles, goals and progress need storing, and the app must run with no API key and no services to host.
+- **Options considered:** Drizzle on better-sqlite3 (embedded SQLite file); Drizzle on Node 26's built-in node:sqlite; a PostgreSQL server.
+- **Choice:** SQLite through Drizzle, with better-sqlite3 as the driver.
+- **Why:** It works offline with no setup, and reviewers can run and demo it after a plain pnpm install. Schema and queries are typed TypeScript, which suits a stack where idiom is scored. better-sqlite3 is synchronous and :memory: databases need no cleanup, so database tests run in milliseconds. I took better-sqlite3 over node:sqlite by default, mainly for Drizzle support: it has years of production use and good documentation, while node:sqlite is newer and I am not sure how stable it is with the Drizzle version in use. Trade-off: one writer at a time, and a native module to build.
+- **Agent's role:** I specified SQLite with Drizzle in AGENTS.md. I had Claude Code wire it up with better-sqlite3 and check it loads on Node 26 (it does, 13.2.0); it named node:sqlite as the fallback. Nothing was overruled.
+- **Commits:**
+- **Looking back:**
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
