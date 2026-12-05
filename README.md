@@ -17,7 +17,7 @@ pnpm dev
 
 The API listens on `http://127.0.0.1:3000`. Interactive API docs (Swagger UI) are at `/docs`, the OpenAPI document at `/docs/json`, and a liveness check at `GET /health`. No API key is needed.
 
-Settings come from environment variables, or from a `.env` file in the repo root:
+Settings come from environment variables, or from a `.env` file in the repo root (drizzle-kit reads the same file):
 
 | Variable    | Default        | Meaning                                                      |
 | ----------- | -------------- | ------------------------------------------------------------ |

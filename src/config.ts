@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { z } from 'zod';
 
 export const DEFAULT_DB_PATH = 'carryspan.db';
@@ -43,4 +44,10 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
 
   const { PORT, HOST, DB_PATH, LOG_LEVEL } = result.data;
   return { port: PORT, host: HOST, dbPath: DB_PATH, logLevel: LOG_LEVEL };
+}
+
+// Variables that are already set win. drizzle-kit does not read .env itself, so its
+// config calls this to see the same DB_PATH as the dev server.
+export function loadEnvFileIfPresent(path = '.env'): void {
+  if (existsSync(path)) process.loadEnvFile(path);
 }

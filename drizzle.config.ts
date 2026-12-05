@@ -1,6 +1,8 @@
 import { defineConfig } from 'drizzle-kit';
 
-import { loadConfig } from './src/config.ts';
+import { loadConfig, loadEnvFileIfPresent } from './src/config.ts';
+
+loadEnvFileIfPresent();
 
 export default defineConfig({
   dialect: 'sqlite',

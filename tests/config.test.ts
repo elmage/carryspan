@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { ConfigError, DEFAULT_DB_PATH, loadConfig } from '../src/config.ts';
+import { ConfigError, DEFAULT_DB_PATH, loadConfig, loadEnvFileIfPresent } from '../src/config.ts';
 
 describe('loadConfig', () => {
   it('returns defaults when the environment is empty', () => {
@@ -39,5 +42,52 @@ describe('loadConfig', () => {
 
   it('names the offending variable in the error message', () => {
     expect(() => loadConfig({ PORT: 'abc' })).toThrow(/PORT/);
+  });
+});
+
+describe('loadEnvFileIfPresent', () => {
+  const TEST_VARIABLE_NAME = 'CARRYSPAN_TEST_ENV_VALUE';
+  let temporaryDirectory: string;
+
+  // Reflect.deleteProperty because the no-dynamic-delete lint rule forbids `delete process.env[name]`.
+  beforeEach(() => {
+    temporaryDirectory = mkdtempSync(join(tmpdir(), 'carryspan-env-'));
+    Reflect.deleteProperty(process.env, TEST_VARIABLE_NAME);
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(process.env, TEST_VARIABLE_NAME);
+    rmSync(temporaryDirectory, { recursive: true, force: true });
+  });
+
+  it('loads variables from the file into the environment', () => {
+    // Arrange
+    const path = join(temporaryDirectory, '.env');
+    writeFileSync(path, `${TEST_VARIABLE_NAME}=from-file\n`);
+
+    // Act
+    loadEnvFileIfPresent(path);
+
+    // Assert
+    expect(process.env[TEST_VARIABLE_NAME]).toBe('from-file');
+  });
+
+  it('keeps a variable that is already set', () => {
+    const path = join(temporaryDirectory, '.env');
+    writeFileSync(path, `${TEST_VARIABLE_NAME}=from-file\n`);
+    process.env[TEST_VARIABLE_NAME] = 'from-shell';
+
+    loadEnvFileIfPresent(path);
+
+    expect(process.env[TEST_VARIABLE_NAME]).toBe('from-shell');
+  });
+
+  it('does nothing when the file does not exist', () => {
+    const missing = join(temporaryDirectory, 'missing.env');
+
+    expect(() => {
+      loadEnvFileIfPresent(missing);
+    }).not.toThrow();
+    expect(process.env[TEST_VARIABLE_NAME]).toBeUndefined();
   });
 });
