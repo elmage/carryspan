@@ -205,7 +205,7 @@ Protected patterns. Matched by file name at any depth, so `web/vite.config.ts` c
 
 ### 5. guard-git.mts (PreToolUse, Bash, only git commands)
 
-Split `tool_input.command` on `&&`, `||`, `;`, `|` and newlines, and check every git segment. Block with exit 2 and stderr `guard-git: <reason>` when a segment:
+Remove backslash-newline continuations, then split `tool_input.command` into segments on `&`, `|`, `;`, `(`, `)`, backticks and newlines outside quotes (an `&` inside a redirection such as `2>&1` or `&>file` does not split), so `&&`, `||` and unquoted `$(...)` and backtick contents are checked as their own segments. Read each segment into words: a quoted string is one word, a backslash escapes the next character, an unquoted `#` starts a comment, and `$'...'` is read as `'...'`. If a quote never closes, block with `guard-git: unterminated quote in the command; blocking` and exit 2. Drop a leading `{` or `!`. Look through leading `NAME=value` words, redirections, the keywords `if`, `then`, `elif`, `else`, `while`, `until` and `do`, and the wrappers `env`, `command`, `exec`, `time`, `nohup`, `timeout`, `sudo`, `nice` and `xargs`; after a wrapper, the next `git` word is the command. Check every segment whose command is `git`. Block with exit 2 and stderr `guard-git: <reason>` when a segment:
 
 - pushes with `--force`, `--force-with-lease` or `-f` (alone or in a short flag group such as `-fu`), in any position
 - pushes a `+<refspec>` such as `+main`, which forces the update
@@ -213,8 +213,11 @@ Split `tool_input.command` on `&&`, `||`, `;`, `|` and newlines, and check every
 - runs `rebase`, `reset --hard`, `filter-branch`, `filter-repo` or `commit --amend`
 - stages a `.env` file other than `.env.example`
 - force-adds with `git add --force` or any short flag group containing `f` (`-f`, `-fA`), which would stage ignored files such as `.env`
+- commits with `--no-verify`, an unambiguous abbreviation of it (`--no-veri`, `--no-verif`), or `-n`, alone or in a short flag group such as `-an` or `-nm`, because that skips the pre-commit hook (gitleaks, then lint). A short group is read left to right and stops at an option that takes a value (`m`, `F`, `C`, `c`, `t`, `S`, `u`), so `-mnote` is a message and not a flag. `-n` on other subcommands (`git log -n 5`, `git push -n`, `git add -n`) is allowed, and words after `--` are paths, not flags.
 
 Otherwise exit 0.
+
+Limits. The hook is not a shell, and it guards against routine mistakes, not against someone deliberately hiding a command. It does not expand variables or aliases, and it reads each quoted string as one word, so `$(...)` or backticks inside double quotes, `bash -c '...'`, `eval`, heredoc bodies, brace expansion (`--no-verify{,}`) and escape sequences such as `$'\x2dn'` are not checked. It does not catch `HUSKY=0` or `git -c core.hooksPath=... commit`, `git config core.hooksPath`, or abbreviated long options other than `--no-verify` (for example `--amen`). Commands that create commits without running the pre-commit hook (`git commit-tree` with `update-ref`, `cherry-pick`, `revert`, `merge`) are not guarded. A flag after a complete `-m` value (`git commit -m fix -n`) is a flag, as git reads it. The CI gitleaks job is the backstop for what this hook misses.
 
 ### 6. lint-and-format.mts (PostToolUse, Write|Edit)
 
@@ -310,5 +313,5 @@ The change is not done until it has:
 ## Done when
 
 - [ ] All 11 files exist, and each `.mts` hook parses under Node 26 (`node --check`, or `module.stripTypeScriptTypes` if `--check` rejects TypeScript).
-- [ ] Each hook script was run once with sample JSON piped to stdin, showing it blocks and allows as specified (for protect-configs, include `package.json`, a nested file such as `web/vite.config.ts`, `.claude/unlock-configs`, `.claude/settings.local.json` and `.gitignore`; for guard-git, include `git add -f .`, `git pull --rebase` and `git push origin +main`; for both guards, include malformed JSON, which must exit 2).
+- [ ] Each hook script was run once with sample JSON piped to stdin, showing it blocks and allows as specified (for protect-configs, include `package.json`, a nested file such as `web/vite.config.ts`, `.claude/unlock-configs`, `.claude/settings.local.json` and `.gitignore`; for guard-git, include `git add -f .`, `git pull --rebase`, `git push origin +main`, `git commit --no-verify`, `git commit -n` and `git commit -an`; for both guards, include malformed JSON, which must exit 2). The commit-bypass probes are saved as `tests/hooks/guard-git.test.ts`.
 - [ ] The human started a fresh session and confirmed with `/status`, `/memory`, `/hooks` and `claude doctor` that settings, CLAUDE.md and hooks loaded.
