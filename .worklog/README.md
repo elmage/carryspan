@@ -54,7 +54,7 @@ Copy the block below once per decision.
 - **Choice:** TypeScript on Node.js 26 with Fastify and Zod.
 - **Why:** Idiom is scored, and I review Node code faster and more critically than Python, so I can check the agent's output properly in three days. Trade-off: less new-stack learning for me.
 - **Agent's role:** I had Claude read the starter kit and compare both stacks against the scoring rules. I made the call.
-- **Commits:**
+- **Commits:** 53c5c3b
 - **Looking back:**
 
 ### D2. Deterministic core, with the LLM as an optional layer
@@ -66,7 +66,7 @@ Copy the block below once per decision.
 - **Choice:** Gap, ordering and progress are pure functions. Claude maps goals and personalizes plans behind one interface, with a deterministic fallback.
 - **Why:** All five capabilities work without the API, failures degrade to a labeled baseline instead of an error, and the domain is testable offline. Trade-off: two implementations of the planner interface.
 - **Agent's role:** I had Claude (in chat, during planning) research the brief and propose an architecture. It suggested a deterministic core with the LLM as an optional layer. I accepted it because the app keeps working when the API fails or there's no key. Claude Code implements it from day 1.
-- **Commits:**
+- **Commits:** 49d4b97, 703f178
 - **Looking back:**
 
 ### D3. HTTP API first, thin UI last
@@ -78,7 +78,7 @@ Copy the block below once per decision.
 - **Choice:** Fastify API with OpenAPI docs first, a thin Svelte UI.
 - **Why:** The API is testable with app.inject and demoable through Swagger if time runs out; a UI makes the video easier to follow. Svelte over Vue because I'm currently doing a deep dive into Svelte 5 and I'm sure there's much to learn from the generated code. Trade-off: UI polish comes last.
 - **Agent's role:** Claude (chat) proposed an API-first build with a thin Vue UI. I overruled the framework and chose Svelte for learning purposes. Claude Code will build the UI on day 3.
-- **Commits:**
+- **Commits:** 53c5c3b
 - **Looking back:**
 
 ### D4. Keep secrets out of the agent's reach in layers
@@ -102,7 +102,7 @@ Copy the block below once per decision.
 - **Choice:** SQLite through Drizzle, with better-sqlite3 as the driver.
 - **Why:** It works offline with no setup, and reviewers can run and demo it after a plain pnpm install. Schema and queries are typed TypeScript, which suits a stack where idiom is scored. better-sqlite3 is synchronous and :memory: databases need no cleanup, so database tests run in milliseconds. I took better-sqlite3 over node:sqlite by default, mainly for Drizzle support: it has years of production use and good documentation, while node:sqlite is newer and I am not sure how stable it is with the Drizzle version in use. Trade-off: one writer at a time, and a native module to build.
 - **Agent's role:** I specified SQLite with Drizzle in AGENTS.md. I had Claude Code wire it up with better-sqlite3 and check it loads on Node 26 (it does, 13.2.0); it named node:sqlite as the fallback. Nothing was overruled.
-- **Commits:**
+- **Commits:** 4451d8e
 - **Looking back:**
 
 ## Anything else
