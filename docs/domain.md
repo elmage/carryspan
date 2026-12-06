@@ -1,0 +1,247 @@
+# Domain spec
+
+The rules behind the four deterministic capabilities: skill profile, gap analysis, learning path and progress check. Each is a pure function of its inputs: no I/O, no clock, no network, no LLM. The agent feature (goal mapping, plan personalization) sits on top of this and is specified in docs/agent.md (not written yet). When an LLM call fails, what this file specifies is what the user sees.
+
+Hours, discounts and thresholds below are editorial estimates, not measurements. They live in one constants module so they change in one place. The LLM layer may refine them per user.
+
+## 1. Level scale
+
+One integer scale, 0 to 4. The plan's "levels 1 to 4" and its none-to-expert enum are the same scale seen two ways: the enum has five names, four of them are stored levels (1 to 4), and "none" is the absence of a level. A level is an integer on the wire and in the database; names (`levelNames`) are for display and prompts.
+
+| Level | Name         | Meaning                                               |
+| ----- | ------------ | ----------------------------------------------------- |
+| 0     | none         | Never stored. A skill with no profile row is level 0. |
+| 1     | beginner     | Follows a tutorial; needs help on real tasks.         |
+| 2     | intermediate | Ships small features alone with the docs open.        |
+| 3     | advanced     | Designs and reviews; debugs without help.             |
+| 4     | expert       | Knows the edge cases and trade-offs; can teach it.    |
+
+- Profile writes and goal targets accept 1 to 4. Level 0 is rejected (`InvalidLevelError`); to forget a skill, delete its row. Calculations read an absent skill as 0.
+- The set is an `as const` object plus a union type, not a TypeScript `enum` (`erasableSyntaxOnly` forbids it).
+- Years of experience are stored per skill (decimal, 0 or more) and shown in the UI. They change no calculation and never set a level.
+
+## 2. Category parents and real prerequisites
+
+data/skills.json is a taxonomy: 100 skills, 40 roots, at most 2 edges deep, each node only `{ id, name, parent_id }`. It has no levels, effort, goals or cross-branch edges.
+
+|             | Category parent (`parent_id`)                              | Prerequisite (overlay)                                    |
+| ----------- | ---------------------------------------------------------- | --------------------------------------------------------- |
+| Source      | skills.json, read-only                                     | data/skill-overlay.json, hand-written                     |
+| Meaning     | "Belongs to this family, usually learned earlier"          | "Needs this skill at `minimumLevel` before going further" |
+| Strength    | Soft                                                       | Hard                                                      |
+| Used for    | Ordering preference, transfer discount, `family-not-known` | Gap closure, ordering constraint, `excluded-prerequisite` |
+| Adds steps? | Never                                                      | Yes, when unmet                                           |
+
+Parents are not prerequisites because the data says so: Next.js sits under Node.js but needs React.js; Kotlin is under Android, Jest and Cypress under JavaScript, Kubernetes and Grafana under DevOps, and nobody must learn those parents first. A hard edge exists only where someone wrote it into the overlay. Siblings are skills with the same non-null parent. Roots have no siblings.
+
+## 3. Overlay file
+
+`data/skill-overlay.json` is ours, so it is camelCase (skills.json keeps the kit's snake_case; the loader maps it). The example reads: to start RAG, Prompt Engineering and OpenAI API must each be at level 2 or more.
+
+```json
+{
+  "version": 1,
+  "prerequisites": [
+    {
+      "skillId": 1319,
+      "requires": [
+        { "skillId": 559, "minimumLevel": 2 },
+        { "skillId": 558, "minimumLevel": 2 }
+      ]
+    }
+  ]
+}
+```
+
+One loader validates the graph and the overlay at start-up; any failure throws `InvalidOverlayError` and the service does not start:
+
+- Every `skillId` exists in skills.json; `minimumLevel` is an integer 1 to 4. No skill requires itself; no duplicate entry or requirement.
+- The edges form no cycle (the error names the cycle).
+- An edge is **met** when the profile level is at least `minimumLevel`: no step and no ordering needed. Otherwise it is **unmet**: the prerequisite joins the gap with a target of at least `minimumLevel`, and that whole step is ordered first.
+
+Seed edges (all hand-written; Next.js, React Native and Kubernetes come from the data's quirks):
+
+| Skill                  | Requires                                         |
+| ---------------------- | ------------------------------------------------ |
+| Next.js 113, React Native 41 | React.js 9 at 2                            |
+| Kubernetes 88          | Docker 13 at 2                                   |
+| OpenAI API 558         | REST API 377 at 2                                |
+| Prompt Engineering 559 | AI 1336 at 1                                     |
+| LangChain 612          | OpenAI API 558 at 1                              |
+| RAG 1319               | Prompt Engineering 559 at 2, OpenAI API 558 at 2 |
+| AI Engineering 1574    | Python 75 at 2                                   |
+
+## 4. Skill profile and goal
+
+The Zod schemas in src/http/schemas are the contract; these types are their `z.infer`.
+
+```ts
+type SkillId = number;
+type Level = 1 | 2 | 3 | 4; // the stored levels; 0 (none) is never stored
+type LevelOrNone = 0 | Level;
+interface Profile {
+  readonly skills: readonly { readonly skillId: SkillId; readonly level: Level; readonly yearsOfExperience: number }[];
+  readonly goal: Goal;
+  readonly dailyMinutes: number;
+}
+interface Goal {
+  readonly type: 'role' | 'project' | 'stack';
+  readonly text: string;
+  readonly targets: readonly { readonly skillId: SkillId; readonly level: Level }[];
+  readonly excludedSkillIds: readonly SkillId[];
+}
+```
+
+- `yearsOfExperience` is 0 or more. `dailyMinutes` is 15 to 480 (`minimumDailyMinutes`, `maximumDailyMinutes`).
+- A skill id not in the graph, in the profile, the targets or the exclusions, throws `UnknownSkillError`. A skill listed twice in the profile, the targets or the exclusions throws `InvalidProfileError`. Zod rejects bad levels at the HTTP edge; the domain errors are the second line of defence.
+- `targets` come from a template, from the LLM mapper, or by hand. Extra skills the user adds are just more targets; removed skills go in `excludedSkillIds`.
+- `dailyMinutes` only feeds the optional pure function `forecastDays(totalHours, dailyMinutes) = ceil(totalHours * 60 / dailyMinutes)`. A missed day changes nothing (section 9).
+
+## 5. Effort and transfer discount
+
+| Level step | 0 to 1 | 1 to 2 | 2 to 3 | 3 to 4 | 0 to 4 |
+| ---------- | ------ | ------ | ------ | ------ | ------ |
+| Hours      | 8      | 16     | 32     | 64     | 120    |
+
+```text
+discountPercent = parentDiscountPercent (25)  if the skill's parent has profile level >= transferMinimumLevel (2)
+                  else siblingDiscountPercent (15) if any sibling has profile level >= transferMinimumLevel
+                  else 0
+hours(skill, from, to) = floor( (sum(stepHoursByLevel[level] for level in from+1..to) * (100 - discountPercent) + 50) / 100 )
+```
+
+- Sources are current profile levels only, never planned levels. A replan picks up new discounts.
+- Best single source, no stacking. The discount applies to every step of the skill, including implied prerequisites.
+- Integer arithmetic, half up, once per skill (not per step).
+- Cross-branch transfer (Laravel to Python) is not in the graph, so it earns no discount. The LLM layer may say so in a note.
+
+## 6. Goal templates
+
+`data/goal-templates.json`: `{ id, name, type, keywords, targets: [{ skillId, level }] }`. They are the no-LLM fallback; keyword matching is specified in docs/agent.md. Format: `Name id:level`.
+
+| Template id            | Targets                                                                                                                                                                                 |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ai-engineer-rag`      | AI 1336:1, AI Engineering 1574:2, Prompt Engineering 559:3, RAG 1319:3, OpenAI API 558:2, Claude Code 1628:2, Python 75:3, LangChain 612:2, PostgreSQL 14:2, Docker 13:2, REST API 377:3 |
+| `fullstack-typescript` | JavaScript 7:3, TypeScript 26:3, Node.js 33:3, React.js 9:3, Next.js 113:2, REST API 377:3, PostgreSQL 14:2, Git 233:2                                                                  |
+| `backend-python`       | Python 75:3, FastAPI 430:3, REST API 377:3, PostgreSQL 14:3, Redis 19:2, Docker 13:2, Git 233:2                                                                                         |
+| `devops-cloud`         | Linux 204:3, Bash 97:2, Git 233:2, Docker 13:3, Kubernetes 88:3, Terraform 152:2, AWS 17:3, GitHub Actions 1183:3, Grafana 134:2                                                        |
+| `data-analyst`         | SQL 92:3, Python 75:3, Pandas 173:3, NumPy 167:2, Data Analytics 315:3, Tableau 454:2, Git 233:2                                                                                        |
+
+## 7. Gap analysis
+
+Input: profile, targets, exclusions, graph, overlay. Output: `GapAnalysis { steps: GapStep[], alreadyMet: SkillId[], warnings: PlanWarning[] }`, one step per skill. Steps:
+
+1. Start from the targets, including extras, and remove every excluded skill. Each remaining skill gets a required level.
+2. Close over prerequisites, from kept skills only. For a kept skill whose profile level is below its required level, take each unmet edge: raise the prerequisite's required level to at least `minimumLevel`. A prerequisite not yet in the set joins as `origin: 'prerequisite'`. If the prerequisite is excluded, it does not join: the user wins and the edge is ignored (not ordered, not counted as an unlock). A skill whose profile level already meets its required level is not expanded. Repeat until nothing changes.
+3. Drop skills whose profile level meets the required level; list them in `alreadyMet`.
+4. Cost every step with section 5.
+5. Emit warnings from this final state only.
+
+A gap step (`GapStep`, section 9) has `fromLevel` = the profile level and `toLevel` = the required level. Extras are `goal` steps. `requiredBy` lists, ascending by id, the kept gap skills with an unmet edge to this step's skill; it is empty for a plain goal step.
+
+| Warning                 | Severity | When                                                                                              |
+| ----------------------- | -------- | ------------------------------------------------------------------------------------------------- |
+| `prerequisite-added`    | info     | The final gap holds a skill the user did not target.                                              |
+| `target-raised`         | info     | A target ended above the level the user chose, because a kept skill requires it.                  |
+| `excluded-prerequisite` | warning  | A kept gap skill has an unmet edge to an excluded skill.                                          |
+| `family-not-known`      | info     | A gap skill's direct parent has profile level 0 and is not in the gap. No step is added.          |
+| `large-plan`            | warning  | Total hours are over 250 (`largePlanHours`).                                                      |
+| `goal-already-met`      | info     | The gap is empty and `alreadyMet` is not.                                                         |
+
+A `PlanWarning` is `{ code, severity, skillIds }`: `skillIds` is the one gap skill concerned (`excluded-prerequisite`: the kept skill, then the excluded one; `large-plan` and `goal-already-met`: empty). Warnings sort by code, then `skillIds`. Codes, severities, `origin` and `reason` values are kebab-case strings, closed Zod enums. Typed errors, thrown and mapped by the HTTP error handler: `UnknownSkillError`, `InvalidProfileError`, `InvalidLevelError`, `InvalidOverlayError`.
+
+## 8. Ordering
+
+Hard constraint: for each unmet overlay edge between two gap skills, the prerequisite step comes first. Kahn's algorithm builds the order. Among steps that are ready, take the first by this key:
+
+1. A step whose direct category parent is also in the gap and not yet placed goes last. This is a preference only: if it is the only ready step it is taken, so it can never deadlock or add a step. An excluded parent is not in the gap.
+2. More unlocks first. Unlocks are the transitive dependents in the gap, counted once over the unmet edges that exist after step 2 of section 7.
+3. Fewer hours first.
+4. Lower skill id first, so the result is stable.
+
+The next step is position 1. It has no unmet prerequisite by construction. The tie-breaks know nothing about the goal's headline skill, so a big goal skill can land last (see example 1); the LLM layer may reorder within the hard constraints.
+
+## 9. Progress and replan
+
+Only open steps appear in a path version.
+
+```ts
+interface StepTerms { readonly fromLevel: LevelOrNone; readonly toLevel: Level; readonly hours: number }
+interface GapStep extends StepTerms {
+  readonly skillId: SkillId;
+  readonly origin: 'goal' | 'prerequisite';
+  readonly requiredBy: readonly SkillId[];
+}
+interface PathStep extends GapStep { readonly position: number } // 1-based
+interface PathVersion {
+  readonly version: number;
+  readonly steps: readonly PathStep[];
+  readonly totalHours: number;
+  readonly warnings: readonly PlanWarning[];
+}
+interface PathDiff {
+  readonly added: readonly PathStep[];
+  readonly removed: readonly { readonly step: PathStep; readonly reason: 'excluded' | 'not-in-goal' }[];
+  readonly completed: readonly PathStep[];
+  readonly changed: readonly { readonly skillId: SkillId; readonly before: StepTerms; readonly after: StepTerms }[];
+  readonly moved: readonly { readonly skillId: SkillId; readonly fromPosition: number; readonly toPosition: number }[];
+  readonly remainingHoursBefore: number; // totalHours of the old version
+  readonly remainingHoursAfter: number; // totalHours of the new version
+  readonly nextStepBefore: SkillId | null;
+  readonly nextStepAfter: SkillId | null;
+}
+```
+
+- **Done.** Marking a step done sets the skill's profile level to `max(current, toLevel)`. Setting a lower level by hand also works and shrinks the step (`fromLevel` rises, hours drop).
+- **Replan.** A change to the profile, targets or exclusions recomputes gap and order from scratch and compares with the previous version. A finished skill is known at its target level, so it does not come back, unless a later goal edit raises its target above that level; that creates a new, smaller step. Removed skills leave the new version; their history stays on the old one. New skills slot in by section 8.
+- **No change, no version.** If steps (every field) and warnings are identical, no new version is stored. The path is an ordered queue, not a calendar, so a missed day changes nothing.
+- A previous step missing from the new version is `completed` if the profile level reached its old `toLevel`. Otherwise it is `removed`: reason `excluded` if its skill is in `excludedSkillIds`, else `not-in-goal` (target deleted, or an implied step nothing requires any more).
+- `moved` lists skills in both versions whose rank among the shared steps differs. Added, removed and completed steps are left out of the rank. Positions are the 1-based positions in the full versions, for display only: a skill can move later in rank while its position number falls, as when steps ahead of it complete.
+
+## 10. Worked examples
+
+Persona (invented): 6 years of Laravel, goal "AI engineer building RAG apps", template `ai-engineer-rag`. Profile levels: PHP 4, Laravel 4, MySQL 3, REST API 3, Git 3, JavaScript 2, Redis 1, Docker 1, PostgreSQL 1. Everything else is 0. Hours use section 5; order uses section 8.
+
+### Example 1: first path
+
+REST API is already met (3 of 3), so the edge OpenAI API to REST API is met. PostgreSQL costs 14 h, not 16: its parent SQL is level 0, but its sibling MySQL is level 3, so 16 × 0.85 = 13.6, rounded to 14. Laravel and PHP give no discount to anything here.
+
+| #   | Skill (from to)             | Hours | Total | Why here                                              |
+| --- | --------------------------- | ----- | ----- | ----------------------------------------------------- |
+| 1   | AI (0 to 1)                 | 8     | 8     | Unlocks Prompt Engineering and RAG (2)                |
+| 2   | OpenAI API (0 to 2)         | 24    | 32    | Unlocks LangChain and RAG (2)                         |
+| 3   | Python (0 to 3)             | 56    | 88    | Unlocks AI Engineering (1); ties Prompt Eng, lower id |
+| 4   | Prompt Engineering (0 to 3) | 56    | 144   | Unlocks RAG (1)                                       |
+| 5   | PostgreSQL (1 to 2)         | 14    | 158   | Nothing unlocked; fewest hours                        |
+| 6   | Docker (1 to 2)             | 16    | 174   | Next fewest                                           |
+| 7-9 | LangChain, AI Engineering, Claude Code (each 0 to 2) | 72 | 246 | 24 h tie, by id: 612, 1574, 1628                 |
+| 10  | RAG (0 to 3)                | 56    | 302   | Unlocks nothing; most hours, so last                  |
+
+Warnings: `family-not-known` (PostgreSQL, parent SQL 92 at level 0), `large-plan` (302 over 250).
+
+### Example 2: two steps done, replan
+
+She marks AI and OpenAI API done: profile AI 1, OpenAI API 2. The new gap has 8 steps and 266 h. Two things change besides the finished steps:
+
+- AI Engineering drops from 24 h to 20 h. Its sibling OpenAI API is now level 2, so 24 × 0.85 = 20.4, rounded to 20.
+- LangChain and AI Engineering swap. In example 1 they tied at 24 h and LangChain won on the lower id; at 20 h AI Engineering now comes first.
+
+The diff, with steps shortened to skill ids:
+
+```text
+added: []   removed: []   completed: [1336, 558]
+changed: [{ skillId: 1574, before: 0 to 2 at 24 h, after: 0 to 2 at 20 h }]
+moved: [{ 612: position 7 to 6 }, { 1574: position 8 to 5 }]
+remainingHoursBefore: 302   remainingHoursAfter: 266   nextStepBefore: 1336   nextStepAfter: 75
+```
+
+New order: Python, Prompt Engineering, PostgreSQL, Docker, AI Engineering, LangChain, Claude Code, RAG. `large-plan` still fires (266).
+
+### Example 3: edit the goal
+
+Starting again from example 1, she removes Docker and Prompt Engineering and adds Redis at level 2 (profile 1, so 16 h, no parent, no discount). The new path is 246 h: Python (56), AI (8), OpenAI API (24), PostgreSQL (14), Redis (16), LangChain (24), AI Engineering (24), Claude Code (24), RAG (56).
+
+- `excluded-prerequisite`: RAG requires Prompt Engineering at 2 and the profile has 0. The edge is ignored and RAG stays in the path. Removing Docker alone warns nothing: no kept skill requires it.
+- `large-plan` clears (246 is not over 250). `family-not-known` for PostgreSQL stays.
+- Python now goes first, then AI, then OpenAI API. With Prompt Engineering gone, AI unlocks nothing, and Python (unlocks AI Engineering) leads. OpenAI API unlocks LangChain and RAG, yet it still waits for AI: rule 1 of section 8 puts a step whose parent is unplaced behind every other ready step, so more unlocks cannot lift it ahead.
+- Diff: `added` Redis; `removed` Docker and Prompt Engineering, both `excluded`; `completed` none; `changed` none; `moved` Python (3 to 1), AI (1 to 2), OpenAI API (2 to 3); hours 302 to 246; next step AI to Python.
