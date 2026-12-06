@@ -1,0 +1,18 @@
+// A start-up error that carries every problem found, so one run reports them all.
+class IssuesError extends Error {
+  readonly issues: readonly string[];
+
+  constructor(heading: string, issues: readonly string[]) {
+    super(`${heading}: ${issues.join('; ')}`);
+    this.name = new.target.name;
+    this.issues = issues;
+  }
+}
+
+// data/skills.json is malformed or its parent links are broken. Not an overlay error: a
+// duplicate skill id has nothing to do with the hand-written prerequisites.
+export class InvalidSkillGraphError extends IssuesError {
+  constructor(issues: readonly string[]) {
+    super('Invalid skill graph', issues);
+  }
+}

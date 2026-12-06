@@ -36,7 +36,7 @@ Parents are not prerequisites because the data says so: Next.js sits under Node.
 
 ## 3. Overlay file
 
-`data/skill-overlay.json` is ours, so it is camelCase (skills.json keeps the kit's snake_case; the loader maps it). The example reads: to start RAG, Prompt Engineering and OpenAI API must each be at level 2 or more.
+`data/skill-overlay.json` is ours, so it is camelCase (skills.json keeps the kit's snake_case; the skill graph builder maps it). The example reads: to start RAG, Prompt Engineering and OpenAI API must each be at level 2 or more.
 
 ```json
 {
@@ -53,10 +53,10 @@ Parents are not prerequisites because the data says so: Next.js sits under Node.
 }
 ```
 
-One loader validates the graph and the overlay at start-up; any failure throws `InvalidOverlayError` and the service does not start:
+At start-up the service reads and validates the graph and the overlay, and it does not start if either fails. A problem in skills.json throws `InvalidSkillGraphError`; a problem in the overlay throws `InvalidOverlayError`. Both list the problems they find in one pass, with two limits: a row or entry with the wrong shape stops the other checks, and only the first cycle is named:
 
-- Every `skillId` exists in skills.json; `minimumLevel` is an integer 1 to 4. No skill requires itself; no duplicate entry or requirement.
-- The edges form no cycle (the error names the cycle).
+- skills.json: each row has a positive integer `id`, a non-empty string `name` and a `parent_id` key, null for a root and otherwise a positive integer; ids are unique; every non-null `parent_id` is the id of a skill in the file; the parent links form no cycle (the error names it); the list is not empty. Keys it does not know are ignored, because the file is the kit's.
+- Overlay: every `skillId` exists in skills.json; `minimumLevel` is an integer 1 to 4. No skill requires itself; no duplicate entry or requirement; the edges form no cycle (the error names it).
 - An edge is **met** when the profile level is at least `minimumLevel`: no step and no ordering needed. Otherwise it is **unmet**: the prerequisite joins the gap with a target of at least `minimumLevel`, and that whole step is ordered first.
 
 Seed edges (all hand-written; Next.js, React Native and Kubernetes come from the data's quirks):
@@ -148,7 +148,7 @@ A gap step (`GapStep`, section 9) has `fromLevel` = the profile level and `toLev
 | `large-plan`            | warning  | Total hours are over 250 (`largePlanHours`).                                                      |
 | `goal-already-met`      | info     | The gap is empty and `alreadyMet` is not.                                                         |
 
-A `PlanWarning` is `{ code, severity, skillIds }`: `skillIds` is the one gap skill concerned (`excluded-prerequisite`: the kept skill, then the excluded one; `large-plan` and `goal-already-met`: empty). Warnings sort by code, then `skillIds`. Codes, severities, `origin` and `reason` values are kebab-case strings, closed Zod enums. Typed errors, thrown and mapped by the HTTP error handler: `UnknownSkillError`, `InvalidProfileError`, `InvalidLevelError`, `InvalidOverlayError`.
+A `PlanWarning` is `{ code, severity, skillIds }`: `skillIds` is the one gap skill concerned (`excluded-prerequisite`: the kept skill, then the excluded one; `large-plan` and `goal-already-met`: empty). Warnings sort by code, then `skillIds`. Codes, severities, `origin` and `reason` values are kebab-case strings, closed Zod enums. Typed errors, thrown and mapped by the HTTP error handler: `UnknownSkillError`, `InvalidProfileError`, `InvalidLevelError`. Start-up errors, which stop the service before it serves a request and never reach the handler: `InvalidOverlayError`, `InvalidSkillGraphError`.
 
 ## 8. Ordering
 

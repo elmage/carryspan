@@ -165,6 +165,18 @@ Copy the block below once per decision.
 - **Commits:** 83059a9
 - **Looking back:**
 
+### D11. Skill graph: a pure builder in the domain, file reading outside it, and its own error for skills.json
+
+- **When:** day 2
+- **Area:** architecture
+- **Context:** The skill graph module has to load and validate data/skills.json at start-up and merge the overlay. The lint rules ban `node:fs` in `src/domain`, and docs/domain.md said every start-up failure throws `InvalidOverlayError`, which would mislabel a duplicate skill ID.
+- **Options considered:** Read the files inside `src/domain` through static JSON imports; relax the lint rule for one file; a pure `buildSkillGraph` in `src/domain` with a thin file reader outside it. For skills.json failures: reuse `InvalidOverlayError`, or add `InvalidSkillGraphError`.
+- **Choice:** `buildSkillGraph(skillsJson, overlayJson)` in `src/domain` does all validation and the lookups. `src/load-skill-graph.ts` reads and parses the two files and runs at start-up, so a broken file stops the service. skills.json problems throw `InvalidSkillGraphError`, overlay problems `InvalidOverlayError`, and both list the problems they find in one pass.
+- **Why:** The domain stays free of I/O, so every rule is tested with inline data and no files, and the lint boundary stays as written. JSON imports would fix file paths inside the domain and leave read errors untestable, and the lint rule is config I do not change without asking. A separate error tells you which file to fix. Trade-off: two modules instead of one, and the spec text had to change.
+- **Agent's role:** My instruction said to build the module in `src/domain`. Claude found the lint ban while planning, proposed the split and the new error, and flagged the split as a deviation from "in src/domain". I approved the plan without changes.
+- **Commits:**
+- **Looking back:**
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
