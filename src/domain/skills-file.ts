@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { describeZodIssues } from './describe-zod-issues.ts';
 import { InvalidSkillGraphError } from './errors.ts';
 import { findCycle } from './find-cycle.ts';
-import type { Skill, SkillId } from './skill.ts';
+import { type Skill, type SkillId, skillIdSchema } from './skill.ts';
 
 // Keys the schema does not name are dropped: the file belongs to the kit and may grow fields
 // this service has no use for. An empty list means a truncated or wrong file, not an empty
@@ -11,9 +11,9 @@ import type { Skill, SkillId } from './skill.ts';
 const skillsFileSchema = z
   .array(
     z.object({
-      id: z.int().positive(),
+      id: skillIdSchema,
       name: z.string().min(1),
-      parent_id: z.int().positive().nullable(),
+      parent_id: skillIdSchema.nullable(),
     }),
   )
   .min(1);

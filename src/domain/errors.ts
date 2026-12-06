@@ -1,3 +1,5 @@
+import type { SkillId } from './skill.ts';
+
 // A start-up error that carries every problem found, so one run reports them all.
 class IssuesError extends Error {
   readonly issues: readonly string[];
@@ -14,5 +16,24 @@ class IssuesError extends Error {
 export class InvalidSkillGraphError extends IssuesError {
   constructor(issues: readonly string[]) {
     super('Invalid skill graph', issues);
+  }
+}
+
+// data/skill-overlay.json is malformed or breaks a rule of docs/domain.md section 3.
+export class InvalidOverlayError extends IssuesError {
+  constructor(issues: readonly string[]) {
+    super('Invalid skill overlay', issues);
+  }
+}
+
+// A lookup used an id that is not in the graph. Unlike the two errors above this is not a
+// start-up failure: it reaches callers at run time and the HTTP layer maps it.
+export class UnknownSkillError extends Error {
+  readonly skillId: SkillId;
+
+  constructor(skillId: SkillId) {
+    super(`Unknown skill id: ${String(skillId)}`);
+    this.name = new.target.name;
+    this.skillId = skillId;
   }
 }
