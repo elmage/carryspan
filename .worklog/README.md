@@ -66,7 +66,7 @@ Copy the block below once per decision.
 - **Choice:** Gap, ordering and progress are pure functions. Claude maps goals and personalizes plans behind one interface, with a deterministic fallback.
 - **Why:** All five capabilities work without the API, failures degrade to a labeled baseline instead of an error, and the domain is testable offline. Trade-off: two implementations of the planner interface.
 - **Agent's role:** I had Claude (in chat, during planning) research the brief and propose an architecture. It suggested a deterministic core with the LLM as an optional layer. I accepted it because the app keeps working when the API fails or there's no key. Claude Code implements it from day 1.
-- **Commits:** 49d4b97, 703f178
+- **Commits:** 49d4b97, 703f178, 83059a9
 - **Looking back:**
 
 ### D3. HTTP API first, thin UI last
@@ -114,7 +114,7 @@ Copy the block below once per decision.
 - **Choice:** One root package; web/ has no package.json of its own. Routes stay unprefixed, and the proxied paths live in one constant in `web/vite.config.ts`. `pnpm dev` runs `dev:api` and `dev:web` through `concurrently`.
 - **Why:** A UI that only talks to the API over HTTP doesn't need its own package, and one install, one lockfile and one CI pipeline save time. `pnpm run --parallel` was judged unreliable in a single-package repo, so `concurrently` runs both. Trade-off: every route the browser calls must be added to the proxy list by hand.
 - **Agent's role:** Claude proposed all three choices in its plan, including `concurrently` over `pnpm run --parallel`. I accepted its suggestions without changes.
-- **Commits:**
+- **Commits:** 1f22e56
 - **Looking back:**
 
 ### D7. Fastify serves the built UI itself, with no separate client app
@@ -126,7 +126,7 @@ Copy the block below once per decision.
 - **Choice:** `@fastify/static` with `wildcard: false`, registered last so file routes never shadow `/docs` or the API. A missing `web/dist` logs one warning and the API runs without the UI. No SPA fallback.
 - **Why:** A monorepo with a SvelteKit client broadens scope and complexity, and this task is time-bound. Per-file routes leave no catch-all that could collide with `/docs`. One page with no client routing doesn't need a fallback (Claude's reasoning, which I accepted). Trade-off: the API reads the file list once at start-up, so it must restart after every `pnpm build`.
 - **Agent's role:** Claude proposed `wildcard: false`, the last registration, the warning-only behavior and no fallback. I accepted them without changes. The monorepo with SvelteKit was my own alternative, and I rejected it.
-- **Commits:**
+- **Commits:** 1f22e56
 - **Looking back:**
 
 ### D8. Security headers on the UI files only, through setHeaders
@@ -138,7 +138,7 @@ Copy the block below once per decision.
 - **Choice:** UI files get a CSP (`default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'`), `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`. API JSON and `/docs` get none.
 - **Why:** It adds no dependency, and the strict CSP fits because the built `index.html` has no inline script or style. `/docs` already sends its own CSP from Swagger, so it stays out of this policy. Tests check that the headers are present on UI files and absent from `/health` and `/docs`. Trade-off: API responses stay without these headers until `@fastify/helmet` is added. I haven't checked the page in a browser under this CSP yet.
 - **Agent's role:** Claude raised the missing headers in a code review and proposed the `setHeaders` approach, with the two options above. I accepted it without changes.
-- **Commits:**
+- **Commits:** 1f22e56
 - **Looking back:**
 
 ### D9. The UI parses /health with the API's own Zod schema
@@ -150,9 +150,23 @@ Copy the block below once per decision.
 - **Choice:** The response schema lives in `src/http/schemas/health.ts`, which imports only Zod. The route uses it and `web/src/lib/health.ts` parses with it.
 - **Why:** One schema means a change to the response shape fails typecheck or tests in both places, and the hand-written guard that a review flagged is gone. I accepted two trade-offs: Zod ships in the UI bundle (97 kB, 32 kB gzipped), and `web/` now imports from `src/http/schemas/`, which is an exception to "the UI talks to the service only through the HTTP API". The schema file stays free of server code so nothing else leaks into the bundle. A generated client was too much machinery for one endpoint.
 - **Agent's role:** The idiom review flagged the guard as a duplicate contract. I asked for the review findings to be fixed, and Claude's plan moved the schema into `src/http/schemas/`. I approved that plan without changes.
-- **Commits:**
+- **Commits:** 1f22e56
+- **Looking back:**
+
+### D10. Domain rules: a 0 to 4 level scale, a hand-written prerequisite overlay and fixed effort constants
+
+- **When:** day 2
+- **Area:** domain
+- **Context:** The skill graph is a taxonomy with no levels, prerequisites or effort, and the path must work with no API key. The rules had to be fixed in docs/domain.md before any domain code is written test-first.
+- **Options considered:** Levels: five string names, or integers 0 to 4 with none as 0. Prerequisites: every category parent as a hard prerequisite, or hard edges only from a hand-written overlay with parents as a soft hint. Effort: flat hours per skill, fixed hours per level step with a transfer discount, or an LLM estimate.
+- **Choice:** One integer scale 0 to 4, with 0 never stored. Hard prerequisites only from `data/skill-overlay.json` (8 seed entries); parents give a soft sort preference, a transfer discount and a warning. Effort is 8, 16, 32 and 64 hours per level step, minus 25% when the parent is known or 15% when a sibling is known (level 2 or more), rounded once per skill.
+- **Why:** Integers compare and subtract, and the five names are labels on the same scale. The data shows parents are not prerequisites (Next.js sits under Node.js but needs React.js), so only written edges may block. Constants keep paths reproducible and testable offline, and the LLM can refine them later. Trade-offs: the hours and discounts are estimates I accepted, not measurements; with 8 edges, most of the 100 skills have no hard prerequisite.
+- **Agent's role:** My plan input fixed the structure: the level names, parents as soft edges, a hand-written overlay, topological order with unlock and effort tie-breaks, and the diff fields. Claude chose the numbers (hours, the two discounts, the 250-hour warning), took the overlay file name from AGENTS.md instead of the plan input, and wrote the rules for the gaps (excluded skills win and warn; a replan recomputes from scratch). A subagent reviewed the spec twice and Claude fixed the ambiguities it found. I approved the plan without changes.
+- **Commits:** 83059a9
 - **Looking back:**
 
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
+
+- D10 was decided in the spec commit 83059a9, before its entry existed, so that commit carries only `Decision: D2`. Every later commit that carries D10 out has the D10 trailer.
