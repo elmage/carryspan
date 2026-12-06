@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        script: [lint, typecheck, test]
+        script: [lint, typecheck, test, build]
     env:
       HUSKY: '0'
     steps:

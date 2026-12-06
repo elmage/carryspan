@@ -105,6 +105,54 @@ Copy the block below once per decision.
 - **Commits:** 4451d8e
 - **Looking back:**
 
+### D6. One root package, unprefixed routes and an explicit dev proxy
+
+- **When:** day 2
+- **Area:** tooling
+- **Context:** The Svelte UI needs its own build and a dev server that can reach the API, and the API's routes (`/health`, `/docs`) have no prefix.
+- **Options considered:** One root package.json, or a pnpm workspace with web/ as its own package. Unprefixed API routes with an explicit proxy list in Vite, or the API under `/api` with one proxied prefix. `concurrently` or `pnpm run --parallel` to start the API and the UI together.
+- **Choice:** One root package; web/ has no package.json of its own. Routes stay unprefixed, and the proxied paths live in one constant in `web/vite.config.ts`. `pnpm dev` runs `dev:api` and `dev:web` through `concurrently`.
+- **Why:** A UI that only talks to the API over HTTP doesn't need its own package, and one install, one lockfile and one CI pipeline save time. `pnpm run --parallel` was judged unreliable in a single-package repo, so `concurrently` runs both. Trade-off: every route the browser calls must be added to the proxy list by hand.
+- **Agent's role:** Claude proposed all three choices in its plan, including `concurrently` over `pnpm run --parallel`. I accepted its suggestions without changes.
+- **Commits:**
+- **Looking back:**
+
+### D7. Fastify serves the built UI itself, with no separate client app
+
+- **When:** day 2
+- **Area:** architecture
+- **Context:** The thin Svelte UI needs a way to reach the browser, and the API already owns `/health` and `/docs`.
+- **Options considered:** A monorepo with an API app and a separate SvelteKit client app; Fastify serving the Vite build through `@fastify/static` with `wildcard: false` (one route per built file); the same plugin with a catch-all route and an index.html fallback for unknown paths.
+- **Choice:** `@fastify/static` with `wildcard: false`, registered last so file routes never shadow `/docs` or the API. A missing `web/dist` logs one warning and the API runs without the UI. No SPA fallback.
+- **Why:** A monorepo with a SvelteKit client broadens scope and complexity, and this task is time-bound. Per-file routes leave no catch-all that could collide with `/docs`. One page with no client routing doesn't need a fallback (Claude's reasoning, which I accepted). Trade-off: the API reads the file list once at start-up, so it must restart after every `pnpm build`.
+- **Agent's role:** Claude proposed `wildcard: false`, the last registration, the warning-only behavior and no fallback. I accepted them without changes. The monorepo with SvelteKit was my own alternative, and I rejected it.
+- **Commits:**
+- **Looking back:**
+
+### D8. Security headers on the UI files only, through setHeaders
+
+- **When:** day 2
+- **Area:** security
+- **Context:** Once Fastify serves the built UI, the page needs browser-side protections, and the API sent no security headers at all.
+- **Options considered:** `setHeaders` in `@fastify/static`, so only UI files get headers; `@fastify/helmet` on every response, which is a new dependency; no headers.
+- **Choice:** UI files get a CSP (`default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'`), `X-Content-Type-Options: nosniff` and `Referrer-Policy: strict-origin-when-cross-origin`. API JSON and `/docs` get none.
+- **Why:** It adds no dependency, and the strict CSP fits because the built `index.html` has no inline script or style. `/docs` already sends its own CSP from Swagger, so it stays out of this policy. Tests check that the headers are present on UI files and absent from `/health` and `/docs`. Trade-off: API responses stay without these headers until `@fastify/helmet` is added. I haven't checked the page in a browser under this CSP yet.
+- **Agent's role:** Claude raised the missing headers in a code review and proposed the `setHeaders` approach, with the two options above. I accepted it without changes.
+- **Commits:**
+- **Looking back:**
+
+### D9. The UI parses /health with the API's own Zod schema
+
+- **When:** day 2
+- **Area:** architecture
+- **Context:** The UI calls `/health` and must check the response before trusting it. My first version did that with a hand-written type guard in `web/`, which is a second copy of the API's contract.
+- **Options considered:** A hand-written type guard in `web/`; sharing the Zod schema from `src/http/schemas/`; generating a typed client from the OpenAPI document.
+- **Choice:** The response schema lives in `src/http/schemas/health.ts`, which imports only Zod. The route uses it and `web/src/lib/health.ts` parses with it.
+- **Why:** One schema means a change to the response shape fails typecheck or tests in both places, and the hand-written guard that a review flagged is gone. I accepted two trade-offs: Zod ships in the UI bundle (97 kB, 32 kB gzipped), and `web/` now imports from `src/http/schemas/`, which is an exception to "the UI talks to the service only through the HTTP API". The schema file stays free of server code so nothing else leaks into the bundle. A generated client was too much machinery for one endpoint.
+- **Agent's role:** The idiom review flagged the guard as a duplicate contract. I asked for the review findings to be fixed, and Claude's plan moved the schema into `src/http/schemas/`. I approved that plan without changes.
+- **Commits:**
+- **Looking back:**
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.

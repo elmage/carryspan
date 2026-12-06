@@ -7,9 +7,12 @@ import {
 
 import { registerDocs } from './docs.ts';
 import { registerRoutes } from './routes/index.ts';
+import { registerWebUi } from './web.ts';
 
 export interface ServerOptions {
   readonly logger?: FastifyServerOptions['logger'];
+  // Directory of the built UI (web/dist). Left unset, the UI is not served.
+  readonly webRoot?: string;
 }
 
 export function createServer(options: ServerOptions = {}) {
@@ -22,13 +25,17 @@ export function createServer(options: ServerOptions = {}) {
 export type App = ReturnType<typeof createServer>;
 
 // Docs register first: @fastify/swagger only sees routes added after it.
-export async function registerApp(app: App): Promise<void> {
+// The UI registers last so its file routes never shadow /docs or the API.
+export async function registerApp(app: App, options: ServerOptions = {}): Promise<void> {
   await registerDocs(app);
   await registerRoutes(app);
+  if (options.webRoot !== undefined) {
+    await registerWebUi(app, options.webRoot);
+  }
 }
 
 export async function buildApp(options: ServerOptions = {}): Promise<App> {
   const app = createServer(options);
-  await registerApp(app);
+  await registerApp(app, options);
   return app;
 }

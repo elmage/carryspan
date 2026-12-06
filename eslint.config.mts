@@ -1,5 +1,6 @@
 import eslint from '@eslint/js';
 import { defineConfig, globalIgnores } from 'eslint/config';
+import svelte from 'eslint-plugin-svelte';
 import tseslint from 'typescript-eslint';
 
 // AGENTS.md: named exports only. Tool config files must default-export, so they are exempt.
@@ -57,6 +58,7 @@ export default defineConfig(
   globalIgnores([
     'node_modules/',
     'dist/',
+    'web/dist/',
     'coverage/',
     '.claude/',
     '.worklog/',
@@ -67,6 +69,7 @@ export default defineConfig(
   eslint.configs.recommended,
   tseslint.configs.strictTypeChecked,
   tseslint.configs.stylisticTypeChecked,
+  svelte.configs.recommended,
   {
     languageOptions: {
       parserOptions: {
@@ -82,7 +85,7 @@ export default defineConfig(
     rules: { 'no-restricted-exports': 'off' },
   },
   {
-    files: ['**/*.{ts,mts,cts}'],
+    files: ['**/*.{ts,mts,cts,svelte}'],
     ignores: ['src/agent/**'],
     rules: { 'no-restricted-imports': ['error', { patterns: [SDK_BOUNDARY] }] },
   },
@@ -93,6 +96,14 @@ export default defineConfig(
         'error',
         { patterns: [SDK_BOUNDARY, DOMAIN_BOUNDARY, DOMAIN_IO_BOUNDARY] },
       ],
+    },
+  },
+  {
+    // The Svelte parser hands <script lang="ts"> to typescript-eslint, so the type-checked
+    // rules above apply to components too.
+    files: ['**/*.svelte'],
+    languageOptions: {
+      parserOptions: { parser: tseslint.parser, extraFileExtensions: ['.svelte'] },
     },
   },
 );

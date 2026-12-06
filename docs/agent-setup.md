@@ -35,7 +35,8 @@ Challenge brief: docs/brief.md.
 
 ## Commands
 
-- pnpm dev: API + UI with reload
+- pnpm dev: API + UI with reload (pnpm dev:api and pnpm dev:web run them separately)
+- pnpm build: build the UI into web/dist, which the API serves; restart the API after each build
 - pnpm test: unit and HTTP tests (vitest run), no network, no API key
 - pnpm typecheck: tsc --noEmit, plus svelte-check --fail-on-warnings for web/
 - pnpm lint: eslint + prettier --check
@@ -58,7 +59,7 @@ Challenge brief: docs/brief.md.
 - Services throw typed errors; one Fastify error handler maps them to responses.
 - Tests live in tests/ mirroring src/. Domain logic is written test-first.
 - An LLM feature ships with: Zod schema, validator, fallback, fault-injection test, one log line.
-- web/ runs Svelte 5 in forced runes mode (compilerOptions.runes: true in svelte.config.js). Svelte 4 syntax (export let, $:, on:click) fails pnpm typecheck.
+- web/ runs Svelte 5 in forced runes mode (compilerOptions.runes: true in svelte.config.ts). Svelte 4 syntax (export let, $:, on:click) fails pnpm typecheck.
 - Names say what a thing is or does; no abbreviations. Small functions with one job.
 - Comments explain why, never what: non-obvious decisions, constraints, workarounds. No comments that restate the code, no commented-out code.
 
@@ -226,7 +227,7 @@ Limits. The hook is not a shell, and it guards against routine mistakes, not aga
 
 1. If `node_modules/.bin/prettier` does not exist, exit 0 (the project is not scaffolded yet).
 2. Skip files inside any `node_modules/`, `dist/` or `.claude/` directory, at any depth: exit 0.
-3. If the extension is `.ts .mts .cts .js .mjs .json .md .svelte .yml .yaml`, run `prettier --write --ignore-unknown` on the file (`.svelte` files are skipped until prettier-plugin-svelte is configured).
+3. If the extension is `.ts .mts .cts .js .mjs .json .md .svelte .yml .yaml`, run `prettier --write --ignore-unknown` on the file (`.svelte` files are formatted through prettier-plugin-svelte, set up in `.prettierrc.json`).
 4. If the extension is `.ts .mts .cts .svelte` and `node_modules/.bin/eslint` exists, run `eslint --fix` on the file.
 5. If ESLint still reports errors, print its output (at most 4000 characters) to stderr and exit 2. Otherwise exit 0.
 
