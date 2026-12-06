@@ -18,8 +18,8 @@ type IssuesErrorFactory = (issues: readonly string[]) => Error;
 
 // The file reading lives here and not in src/domain, which may not touch the file system.
 // It is synchronous on purpose: it runs once, before the server listens, and a bad file must
-// stop start-up. Each failure throws the error of its own file and names the path, so a
-// start-up failure says which file to fix.
+// stop start-up. Each failure throws the error class of its own file, and a read or parse
+// failure also names the path, so a start-up failure says which file to fix.
 export function loadSkillGraph(paths: SkillGraphPaths = DEFAULT_SKILL_GRAPH_PATHS): SkillGraph {
   const skillsInput = readJsonFile(
     paths.skillsPath,

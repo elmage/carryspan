@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "prerequisites": [
+    { "skillId": 24, "requires": [{ "skillId": 21, "minimumLevel": 1 }] },
+    { "skillId": 41, "requires": [{ "skillId": 9, "minimumLevel": 2 }] },
+    { "skillId": 74, "requires": [{ "skillId": 377, "minimumLevel": 1 }] },
+    { "skillId": 88, "requires": [{ "skillId": 13, "minimumLevel": 2 }] },
+    { "skillId": 113, "requires": [{ "skillId": 9, "minimumLevel": 2 }] },
+    { "skillId": 129, "requires": [{ "skillId": 21, "minimumLevel": 1 }] },
+    { "skillId": 163, "requires": [{ "skillId": 26, "minimumLevel": 2 }] },
+    { "skillId": 179, "requires": [{ "skillId": 92, "minimumLevel": 2 }] },
+    { "skillId": 315, "requires": [{ "skillId": 92, "minimumLevel": 2 }] },
+    { "skillId": 385, "requires": [{ "skillId": 75, "minimumLevel": 2 }] },
+    { "skillId": 559, "requires": [{ "skillId": 1336, "minimumLevel": 1 }] },
+    { "skillId": 612, "requires": [{ "skillId": 558, "minimumLevel": 1 }] },
+    { "skillId": 1183, "requires": [{ "skillId": 233, "minimumLevel": 1 }] },
+    { "skillId": 1285, "requires": [{ "skillId": 233, "minimumLevel": 1 }] },
+    {
+      "skillId": 1319,
+      "requires": [
+        { "skillId": 558, "minimumLevel": 2 },
+        { "skillId": 559, "minimumLevel": 2 }
+      ]
+    },
+    { "skillId": 1574, "requires": [{ "skillId": 75, "minimumLevel": 2 }] }
+  ]
+}

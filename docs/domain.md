@@ -56,19 +56,28 @@ Parents are not prerequisites because the data says so: Next.js sits under Node.
 At start-up the service reads and validates the graph and the overlay, and it does not start if either fails. A problem in skills.json throws `InvalidSkillGraphError`; a problem in the overlay throws `InvalidOverlayError`. Both list the problems they find in one pass, with two limits: a row or entry with the wrong shape stops the other checks, and only the first cycle is named:
 
 - skills.json: each row has a positive integer `id`, a non-empty string `name` and a `parent_id` key, null for a root and otherwise a positive integer; ids are unique; every non-null `parent_id` is the id of a skill in the file; the parent links form no cycle (the error names it); the list is not empty. Keys it does not know are ignored, because the file is the kit's.
-- Overlay: every `skillId` exists in skills.json; `minimumLevel` is an integer 1 to 4. No skill requires itself; no duplicate entry or requirement; the edges form no cycle (the error names it).
+- Overlay: every `skillId` exists in skills.json; `minimumLevel` is an integer 1 to 4. No skill requires itself; no duplicate entry or requirement; no entry has an empty `requires` list; the edges form no cycle (the error names it). The file has no keys beyond the ones shown, so a typo such as `minimunLevel` fails start-up. An empty `prerequisites` list is valid.
 - An edge is **met** when the profile level is at least `minimumLevel`: no step and no ordering needed. Otherwise it is **unmet**: the prerequisite joins the gap with a target of at least `minimumLevel`, and that whole step is ordered first.
 
-Seed edges (all hand-written; Next.js, React Native and Kubernetes come from the data's quirks):
+Edges in `data/skill-overlay.json`: 16 entries, 17 requirements, all hand-written from the real skill ids. Most join skills the taxonomy keeps under different roots, for example Kubernetes (under DevOps) to Docker. Two stay inside the JavaScript root but in different branches (Next.js, under Node.js, to React.js; Nest.js to TypeScript), and one joins siblings (React Native to React.js). None repeats a parent link. tests/data/skill-data.test.ts pins the list.
 
 | Skill                  | Requires                                         |
 | ---------------------- | ------------------------------------------------ |
-| Next.js 113, React Native 41 | React.js 9 at 2                            |
+| Bootstrap 24           | HTML 21 at 1                                     |
+| React Native 41        | React.js 9 at 2                                  |
+| Postman 74             | REST API 377 at 1                                |
 | Kubernetes 88          | Docker 13 at 2                                   |
-| OpenAI API 558         | REST API 377 at 2                                |
+| Next.js 113            | React.js 9 at 2                                  |
+| Tailwind 129           | HTML 21 at 1                                     |
+| Nest.js 163            | TypeScript 26 at 2                               |
+| Data Engineering 179   | SQL 92 at 2                                      |
+| Data Analytics 315     | SQL 92 at 2                                      |
+| Machine Learning 385   | Python 75 at 2                                   |
 | Prompt Engineering 559 | AI 1336 at 1                                     |
 | LangChain 612          | OpenAI API 558 at 1                              |
-| RAG 1319               | Prompt Engineering 559 at 2, OpenAI API 558 at 2 |
+| GitHub Actions 1183    | Git 233 at 1                                     |
+| GitLab 1285            | Git 233 at 1                                     |
+| RAG 1319               | OpenAI API 558 at 2, Prompt Engineering 559 at 2 |
 | AI Engineering 1574    | Python 75 at 2                                   |
 
 ## 4. Skill profile and goal
@@ -204,7 +213,7 @@ Persona (invented): 6 years of Laravel, goal "AI engineer building RAG apps", te
 
 ### Example 1: first path
 
-REST API is already met (3 of 3), so the edge OpenAI API to REST API is met. PostgreSQL costs 14 h, not 16: its parent SQL is level 0, but its sibling MySQL is level 3, so 16 × 0.85 = 13.6, rounded to 14. Laravel and PHP give no discount to anything here.
+REST API is already met (3 of 3). PostgreSQL costs 14 h, not 16: its parent SQL is level 0, but its sibling MySQL is level 3, so 16 × 0.85 = 13.6, rounded to 14. Laravel and PHP give no discount to anything here.
 
 | #   | Skill (from to)             | Hours | Total | Why here                                              |
 | --- | --------------------------- | ----- | ----- | ----------------------------------------------------- |
