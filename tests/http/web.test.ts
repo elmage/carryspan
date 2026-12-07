@@ -4,7 +4,8 @@ import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { type App, type ServerOptions, buildApp } from '../../src/http/app.ts';
+import type { App, ServerOptions } from '../../src/http/app.ts';
+import { buildTestApp } from '../support/build-test-app.ts';
 import { DEFAULT_WEB_ROOT } from '../../src/http/web.ts';
 
 interface OpenApiDocument {
@@ -14,6 +15,8 @@ interface OpenApiDocument {
 const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const INDEX_HTML = '<!doctype html><main>carryspan</main>';
 const APP_SCRIPT = 'console.log("carryspan");';
+// The whole documented API, sorted. Any served UI file that leaked into the spec adds a path.
+const API_PATHS = ['/health', '/skill-profiles', '/skill-profiles/{id}'];
 const UI_CONTENT_SECURITY_POLICY =
   "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'";
 
@@ -22,7 +25,7 @@ describe('web UI static serving', () => {
   const apps: App[] = [];
 
   const build = async (root?: string, logger?: ServerOptions['logger']): Promise<App> => {
-    const app = await buildApp({ webRoot: root, logger });
+    const app = await buildTestApp({ webRoot: root, logger });
     apps.push(app);
     return app;
   };
@@ -85,7 +88,7 @@ describe('web UI static serving', () => {
 
     const spec = (await app.inject({ method: 'GET', url: '/docs/json' })).json<OpenApiDocument>();
 
-    expect(Object.keys(spec.paths ?? {})).toEqual(['/health']);
+    expect(Object.keys(spec.paths ?? {}).toSorted()).toEqual(API_PATHS);
   });
 
   it.each(['/', '/assets/app.js'])('sends the security headers with %s', async (url) => {

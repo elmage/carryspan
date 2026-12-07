@@ -3,8 +3,11 @@ import { type BetterSQLite3Database, drizzle } from 'drizzle-orm/better-sqlite3'
 
 import * as schema from './schema.ts';
 
+// The Drizzle database over this app's schema; AppDatabase also carries the way to close it.
+export type DrizzleDatabase = BetterSQLite3Database<typeof schema>;
+
 export interface AppDatabase {
-  readonly db: BetterSQLite3Database<typeof schema>;
+  readonly db: DrizzleDatabase;
   readonly close: () => void;
 }
 

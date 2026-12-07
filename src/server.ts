@@ -1,4 +1,7 @@
 import { loadConfig } from './config.ts';
+import { openDatabase } from './db/client.ts';
+import { migrateDatabase } from './db/migrate.ts';
+import { createSkillProfileRepository } from './db/skill-profile-repository.ts';
 import { type App, buildApp } from './http/app.ts';
 import { DOCS_ROUTE_PREFIX } from './http/docs.ts';
 import { DEFAULT_WEB_ROOT } from './http/web.ts';
@@ -21,7 +24,18 @@ async function main(): Promise<void> {
   const config = loadConfig(process.env);
   // A broken data file throws here, so the service never listens with an unsound graph.
   const skillGraph = loadSkillGraph();
-  const app = await buildApp({ logger: { level: config.logLevel }, webRoot: DEFAULT_WEB_ROOT });
+  const { db, close: closeDatabase } = openDatabase(config.dbPath);
+  // Migrations run before the server listens, so a request never meets a missing table.
+  migrateDatabase(db);
+  const app = await buildApp({
+    logger: { level: config.logLevel },
+    webRoot: DEFAULT_WEB_ROOT,
+    services: { skillGraph, skillProfiles: createSkillProfileRepository(db) },
+  });
+  app.addHook('onClose', (_instance, done) => {
+    closeDatabase();
+    done();
+  });
   closeOnSignal(app);
   app.log.info(`skill graph loaded: ${String(skillGraph.skills.length)} skills`);
 

@@ -5,17 +5,28 @@ import {
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 
+import type { SkillProfileRepository } from '../db/skill-profile-repository.ts';
+import type { SkillGraph } from '../domain/skill-graph.ts';
 import { registerDocs } from './docs.ts';
+import { registerErrorHandler } from './error-handler.ts';
 import { registerRoutes } from './routes/index.ts';
 import { registerWebUi } from './web.ts';
+
+// What the routes read and write. They are handed in, never built by a route, so a test can
+// give an app a database of its own.
+export interface AppServices {
+  readonly skillGraph: SkillGraph;
+  readonly skillProfiles: SkillProfileRepository;
+}
 
 export interface ServerOptions {
   readonly logger?: FastifyServerOptions['logger'];
   // Directory of the built UI (web/dist). Left unset, the UI is not served.
   readonly webRoot?: string;
+  readonly services: AppServices;
 }
 
-export function createServer(options: ServerOptions = {}) {
+export function createServer(options: Pick<ServerOptions, 'logger'> = {}) {
   const app = fastify({ logger: options.logger ?? false }).withTypeProvider<ZodTypeProvider>();
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
@@ -25,16 +36,21 @@ export function createServer(options: ServerOptions = {}) {
 export type App = ReturnType<typeof createServer>;
 
 // Docs register first: @fastify/swagger only sees routes added after it.
-// The UI registers last so its file routes never shadow /docs or the API.
-export async function registerApp(app: App, options: ServerOptions = {}): Promise<void> {
+// The error handler comes before the routes: a route keeps the handler that was set when it
+// was added. The UI registers last so its file routes never shadow /docs or the API.
+export async function registerApp(
+  app: App,
+  options: Pick<ServerOptions, 'webRoot' | 'services'>,
+): Promise<void> {
   await registerDocs(app);
-  await registerRoutes(app);
+  registerErrorHandler(app);
+  await registerRoutes(app, options.services);
   if (options.webRoot !== undefined) {
     await registerWebUi(app, options.webRoot);
   }
 }
 
-export async function buildApp(options: ServerOptions = {}): Promise<App> {
+export async function buildApp(options: ServerOptions): Promise<App> {
   const app = createServer(options);
   await registerApp(app, options);
   return app;

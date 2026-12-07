@@ -2,7 +2,8 @@ import type { RouteOptions } from 'fastify';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import pkg from '../../package.json' with { type: 'json' };
-import { type App, buildApp, createServer, registerApp } from '../../src/http/app.ts';
+import { type App, createServer, registerApp } from '../../src/http/app.ts';
+import { buildTestApp, createTestServices } from '../support/build-test-app.ts';
 
 interface SpecResponse {
   readonly content?: Record<string, { readonly schema?: unknown }>;
@@ -35,7 +36,7 @@ describe('OpenAPI docs', () => {
   const apps: App[] = [];
 
   const build = async (): Promise<App> => {
-    const app = await buildApp();
+    const app = await buildTestApp();
     apps.push(app);
     return app;
   };
@@ -72,12 +73,17 @@ describe('OpenAPI docs', () => {
   it('lists every registered route in the spec with a response schema', async () => {
     // Arrange: collect routes as they register, through the same registerApp that buildApp uses.
     const routes: RouteOptions[] = [];
+    const { services, close } = createTestServices();
     const app = createServer();
     apps.push(app);
+    app.addHook('onClose', (_instance, done) => {
+      close();
+      done();
+    });
     app.addHook('onRoute', (route) => {
       routes.push(route);
     });
-    await registerApp(app);
+    await registerApp(app, { services });
     await app.ready();
 
     // Act
@@ -87,8 +93,8 @@ describe('OpenAPI docs', () => {
       .flatMap((route) => documentedMethods(route).map((method) => ({ route, method })));
 
     // Assert
-    expect(documented.map(({ route, method }) => `${method} ${route.url}`)).toContain(
-      'get /health',
+    expect(documented.map(({ route, method }) => `${method} ${route.url}`)).toEqual(
+      expect.arrayContaining(['get /health', 'post /skill-profiles', 'get /skill-profiles/:id']),
     );
     for (const { route, method } of documented) {
       const operation = spec.paths?.[openApiPath(route.url)]?.[method];

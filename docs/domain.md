@@ -82,7 +82,7 @@ Edges in `data/skill-overlay.json`: 16 entries, 17 requirements, all hand-writte
 
 ## 4. Skill profile and goal
 
-The Zod schemas in src/http/schemas are the contract; these types are their `z.infer`.
+The Zod schemas are the contract; these types are their `z.infer`. The profile schema lives in src/domain/skill-profile.ts, so its rules stay in the pure domain; src/http/schemas/skill-profile.ts reuses it for the routes and adds the stored `id`. So far the goal holds `type` and `text`: the `targets` and `excludedSkillIds` below arrive with goal mapping.
 
 ```ts
 type SkillId = number;
@@ -102,9 +102,12 @@ interface Goal {
 ```
 
 - `yearsOfExperience` is 0 or more. `dailyMinutes` is 15 to 480 (`minimumDailyMinutes`, `maximumDailyMinutes`).
-- A skill id not in the graph, in the profile, the targets or the exclusions, throws `UnknownSkillError`. A skill listed twice in the profile, the targets or the exclusions throws `InvalidProfileError`. Zod rejects bad levels at the HTTP edge; the domain errors are the second line of defence.
+- A skill id not in the graph, in the profile, the targets or the exclusions, throws `UnknownSkillError`. A skill listed twice in the profile, the targets or the exclusions throws `InvalidProfileError`. Zod rejects bad shapes and bounds, level 0 included, at the HTTP edge. Then `assertProfileMatchesGraph` throws the domain errors, an unknown id before a repeated one: it names the first unknown id in profile order, and lists every repeated id once, ascending.
 - `targets` come from a template, from the LLM mapper, or by hand. Extra skills the user adds are just more targets; removed skills go in `excludedSkillIds`.
 - `dailyMinutes` only feeds the optional pure function `forecastDays(totalHours, dailyMinutes) = ceil(totalHours * 60 / dailyMinutes)`. A missed day changes nothing (section 9).
+- `goal.text` is trimmed and holds 1 to 500 characters: it will reach LLM prompts, so it is capped like any prompt input. `skills` may be empty: a skill with no row is level 0.
+- A profile is stored in two tables: `skill_profiles` (goal and daily minutes) and `skill_profile_skills`, one row per skill the profile knows, so level 0 is never stored. CHECK constraints repeat every bound the domain enforces, so a row written around the domain still cannot hold an impossible value: the goal type is one of the three, the goal text is 1 to 500 characters, daily minutes are 15 to 480, `skill_id` is positive, the level is 1 to 4 and the years are not negative. `skill_id` has no foreign key because the skills live in data/skills.json, not in the database. Skills come back ascending by skill id.
+- API: `POST /skill-profiles` stores a profile and answers 201 with it and its `id`. `GET /skill-profiles/:id` answers 200 or 404; the id is digits only with no leading zero, so each profile has one URL. There is no update route yet.
 
 ## 5. Effort and transfer discount
 
@@ -157,7 +160,7 @@ A gap step (`GapStep`, section 9) has `fromLevel` = the profile level and `toLev
 | `large-plan`            | warning  | Total hours are over 250 (`largePlanHours`).                                                      |
 | `goal-already-met`      | info     | The gap is empty and `alreadyMet` is not.                                                         |
 
-A `PlanWarning` is `{ code, severity, skillIds }`: `skillIds` is the one gap skill concerned (`excluded-prerequisite`: the kept skill, then the excluded one; `large-plan` and `goal-already-met`: empty). Warnings sort by code, then `skillIds`. Codes, severities, `origin` and `reason` values are kebab-case strings, closed Zod enums. Typed errors, thrown and mapped by the HTTP error handler: `UnknownSkillError`, `InvalidProfileError`, `InvalidLevelError`. Start-up errors, which stop the service before it serves a request and never reach the handler: `InvalidOverlayError`, `InvalidSkillGraphError`.
+A `PlanWarning` is `{ code, severity, skillIds }`: `skillIds` is the one gap skill concerned (`excluded-prerequisite`: the kept skill, then the excluded one; `large-plan` and `goal-already-met`: empty). Warnings sort by code, then `skillIds`. Codes, severities, `origin` and `reason` values are kebab-case strings, closed Zod enums. Typed errors, thrown and mapped by the HTTP error handler: `UnknownSkillError` (400), `InvalidProfileError` (400) and `SkillProfileNotFoundError` (404) exist; `InvalidLevelError` does not yet, because the Zod schema rejects a level before any domain code sees it. A body or id that breaks its Zod schema is a 400 too, a request that matches no route is a 404 with code `not-found`, and anything else is a 500 with a generic body and the cause in the log. Every other 4xx that Fastify raises itself (malformed JSON, a body that is too large, an unsupported media type) keeps its own status under the one code `bad-request`, so a client branches on the status, not on a code per cause. Every error body is `{ code, message, issues? }`, with `code` a kebab-case value of a closed enum. Start-up errors, which stop the service before it serves a request and never reach the handler: `InvalidOverlayError`, `InvalidSkillGraphError`.
 
 ## 8. Ordering
 

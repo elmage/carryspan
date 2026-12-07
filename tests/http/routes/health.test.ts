@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { type App, buildApp } from '../../../src/http/app.ts';
+import type { App } from '../../../src/http/app.ts';
+import { buildTestApp } from '../../support/build-test-app.ts';
 
 describe('GET /health', () => {
   let app: App;
 
   beforeEach(async () => {
-    app = await buildApp();
+    app = await buildTestApp();
   });
 
   afterEach(async () => {

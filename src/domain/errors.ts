@@ -1,6 +1,6 @@
 import type { SkillId } from './skill.ts';
 
-// A start-up error that carries every problem found, so one run reports them all.
+// An error that carries every problem found, so one run reports them all.
 class IssuesError extends Error {
   readonly issues: readonly string[];
 
@@ -35,5 +35,25 @@ export class UnknownSkillError extends Error {
     super(`Unknown skill id: ${String(skillId)}`);
     this.name = new.target.name;
     this.skillId = skillId;
+  }
+}
+
+// No stored skill profile has this id. Raised by the caller that looks one up, not by the
+// repository, which answers "not found" with undefined.
+export class SkillProfileNotFoundError extends Error {
+  readonly profileId: number;
+
+  constructor(profileId: number) {
+    super(`Skill profile ${String(profileId)} not found`);
+    this.name = new.target.name;
+    this.profileId = profileId;
+  }
+}
+
+// A skill profile breaks a rule that only the whole profile can show, such as a skill listed
+// twice. Like UnknownSkillError it reaches callers at run time and the HTTP layer maps it.
+export class InvalidProfileError extends IssuesError {
+  constructor(issues: readonly string[]) {
+    super('Invalid skill profile', issues);
   }
 }
