@@ -28,11 +28,41 @@ Challenge brief: docs/brief.md.
 - TypeScript everywhere the tool allows: .ts, .mts, .cts, and `<script lang="ts">` in .svelte files.
 - Strict types: no any; no non-null assertion without a comment saying why.
 - Services throw typed errors; one Fastify error handler maps them to responses.
-- Tests live in tests/ mirroring src/. Domain logic is written test-first.
+- Tests live in tests/ mirroring src/, and tests/web/lib for web/src/lib. All new code is written test-first: see Test-driven development.
 - An LLM feature ships with: Zod schema, validator, fallback, fault-injection test, one log line.
 - web/ runs Svelte 5 in forced runes mode (compilerOptions.runes: true in svelte.config.ts). Svelte 4 syntax (export let, $:, on:click) fails pnpm typecheck.
 - Names say what a thing is or does; no abbreviations. Small functions with one job.
 - Comments explain why, never what: non-obvious decisions, constraints, workarounds. No comments that restate the code, no commented-out code.
+
+## Test-driven development
+
+Every feature and every bug fix starts with a failing test. This covers everything under src/ and the logic in web/src/lib.
+
+1. Red: write the test first, then run it alone (`pnpm test tests/domain/<name>.test.ts`) and read the failure. It must fail on the behavior under test: a wrong or missing result. A failure from a typo, a bad import or a type error does not count, and a test that passes before the code exists proves nothing. For new code, first add a stub with the final signature that returns a wrong value, so the test fails on an assertion and not on a missing import. Show the failing output in the session before writing the code.
+2. Green: write the least code that passes. No behavior the tests do not ask for.
+3. Refactor with the tests green. Before committing, run pnpm test, pnpm typecheck and pnpm lint.
+
+- A bug fix starts with a regression test that reproduces the bug and fails. Then the fix.
+- Fix the code, not the test. If the test is wrong, say why before changing it.
+- A test and the code that satisfies it land in the same commit, so pnpm test is green at every commit.
+- Tests run offline: no network, no API key.
+
+### Agent code
+
+Build each LLM feature in this order, every step red then green:
+
+1. The deterministic fallback, so the feature works with no key.
+2. The Zod schema and the validator, driven by valid and invalid model output.
+3. The call itself, against a canned model response.
+4. One fault-injection test per failure mode in docs/agent.md that the call can hit, triggered through the fault fetch. Step 3 covers only the happy path, so each fault test fails until the call handles that failure. Each asserts the fallback result and the one log line.
+
+The first LLM feature creates the fault fetch, test-first. docs/agent.md must exist before any work in src/agent starts: if it does not, write it first.
+
+Each new prompt also ships eval cases and offline canned-output tests of its expected output shapes, for goal mapping and plan personalization. pnpm eval is not part of this loop: it runs the eval cases against the real API, and the human runs it. The code around a prompt (parsing, validation, fallback) is still test-first.
+
+### UI code
+
+Vitest runs in node, so Svelte components are not unit-tested. Put UI logic (parsing, formatting, state transitions) in web/src/lib and write it test-first in tests/web/lib; business rules stay in the API. Markup and styling are checked by pnpm typecheck and by looking at the page in a browser.
 
 ## Decision log
 

@@ -177,6 +177,18 @@ Copy the block below once per decision.
 - **Commits:**
 - **Looking back:**
 
+### D12. Test-first for all new code, with a strict red step
+
+- **When:** day 2
+- **Area:** testing
+- **Context:** AGENTS.md required test-first for domain logic only, and Claude Code wrote code before its tests.
+- **Options considered:** Keep test-first for the domain only; leave it to the agent per task; test-first for all new code with a strict red step; the same plus a DOM test setup (jsdom or Playwright) so Svelte components get tests.
+- **Choice:** Every feature and bug fix under src/ and in web/src/lib starts with a failing test, run alone, whose failing output is shown in the session before the code. It must fail on the behavior under test, not on a typo, a bad import or a type error, so new code gets a stub with a wrong return value first. Green is the least code that passes, and the code is fixed, not the test. Test and code land in the same commit, and tests run offline. LLM features are built in a fixed order: fallback, Zod schema and validator, the call against a canned response, one fault-injection test per failure mode (it asserts the fallback result and the one log line). The first LLM feature creates the fault fetch, and docs/agent.md is written before any src/agent work. Each new prompt ships eval cases and offline canned-output tests; pnpm eval stays outside the loop and the human runs it. Svelte components are not unit-tested; their logic lives in web/src/lib.
+- **Why:** A test that passes before the code exists proves nothing, so the red output is the evidence that it checks something. Test and code in one commit keep pnpm test green at every commit. A written rule applies the same way in every session, which per-task judgment does not. I rejected a DOM test setup because it adds a dependency and test config for little gain on a thin UI. Trade-off: markup and styling are checked by pnpm typecheck and by eye, not by tests.
+- **Agent's role:** I wrote the rule alone, after Claude Code wrote code before its tests. Claude did not propose or draft it, so nothing was overruled. Claude Code follows it from now on.
+- **Commits:**
+- **Looking back:**
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
