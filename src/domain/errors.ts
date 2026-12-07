@@ -26,7 +26,14 @@ export class InvalidOverlayError extends IssuesError {
   }
 }
 
-// A lookup used an id that is not in the graph. Unlike the two errors above this is not a
+// data/goal-templates.json is malformed or breaks a rule of docs/domain.md section 6.
+export class InvalidGoalTemplatesError extends IssuesError {
+  constructor(issues: readonly string[]) {
+    super('Invalid goal templates', issues);
+  }
+}
+
+// A lookup used an id that is not in the graph. Unlike the start-up errors above this is not a
 // start-up failure: it reaches callers at run time and the HTTP layer maps it.
 export class UnknownSkillError extends Error {
   readonly skillId: SkillId;
@@ -56,5 +63,18 @@ export class SkillProfileNotFoundError extends Error {
 export class InvalidProfileError extends IssuesError {
   constructor(issues: readonly string[]) {
     super('Invalid skill profile', issues);
+  }
+}
+
+// Steps built by hand require each other in a circle, so no order exists. Overlay cycles are
+// rejected at start-up, so only a broken caller can get here: it is a bug, and the HTTP layer
+// answers it with a generic 500.
+export class CyclicStepsError extends Error {
+  readonly skillIds: readonly SkillId[];
+
+  constructor(skillIds: readonly SkillId[]) {
+    super(`Cannot order steps that require each other in a cycle: ${skillIds.join(', ')}`);
+    this.name = new.target.name;
+    this.skillIds = skillIds;
   }
 }

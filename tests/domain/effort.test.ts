@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { type LevelLookup, type LevelSpan, estimateHours } from '../../src/domain/effort.ts';
+import {
+  type LevelLookup,
+  type LevelSpan,
+  estimateHours,
+  sumHours,
+} from '../../src/domain/effort.ts';
 import { type LevelOrNone, NO_LEVEL } from '../../src/domain/levels.ts';
 import { buildSkillGraph } from '../../src/domain/skill-graph.ts';
 import type { SkillId } from '../../src/domain/skill.ts';
@@ -112,5 +117,15 @@ describe('estimateHours', () => {
 
       expect(estimateHours(span(POSTGRESQL, fromLevel, toLevel), levelOf, GRAPH)).toBe(hours);
     });
+  });
+});
+
+describe('sumHours', () => {
+  it('adds the hours of the steps', () => {
+    expect(sumHours([{ hours: 8 }, { hours: 16 }, { hours: 14 }])).toBe(38);
+  });
+
+  it('is 0 for no steps', () => {
+    expect(sumHours([])).toBe(0);
   });
 });

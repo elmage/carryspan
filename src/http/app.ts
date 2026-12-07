@@ -6,6 +6,7 @@ import {
 } from 'fastify-type-provider-zod';
 
 import type { SkillProfileRepository } from '../db/skill-profile-repository.ts';
+import type { GoalTemplate } from '../domain/goal-templates-file.ts';
 import type { SkillGraph } from '../domain/skill-graph.ts';
 import { registerDocs } from './docs.ts';
 import { registerErrorHandler } from './error-handler.ts';
@@ -16,6 +17,7 @@ import { registerWebUi } from './web.ts';
 // give an app a database of its own.
 export interface AppServices {
   readonly skillGraph: SkillGraph;
+  readonly goalTemplates: readonly GoalTemplate[];
   readonly skillProfiles: SkillProfileRepository;
 }
 

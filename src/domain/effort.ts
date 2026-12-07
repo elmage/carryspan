@@ -55,3 +55,8 @@ function transferDiscountPercent(
     .some(({ id }) => id !== skillId && levelOf(id) >= TRANSFER_MINIMUM_LEVEL);
   return knowsASibling ? SIBLING_DISCOUNT_PERCENT : NO_DISCOUNT_PERCENT;
 }
+
+// The total of a gap or a path, which is what the large-plan warning and the path report.
+export function sumHours(steps: readonly { readonly hours: number }[]): number {
+  return steps.reduce((sum, { hours }) => sum + hours, 0);
+}

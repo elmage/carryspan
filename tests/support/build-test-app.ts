@@ -1,5 +1,6 @@
 import { createSkillProfileRepository } from '../../src/db/skill-profile-repository.ts';
 import { type App, type AppServices, type ServerOptions, buildApp } from '../../src/http/app.ts';
+import { loadGoalTemplates } from '../../src/load-goal-templates.ts';
 import { loadSkillGraph } from '../../src/load-skill-graph.ts';
 import { openMigratedDatabase } from './open-migrated-database.ts';
 
@@ -8,13 +9,15 @@ export interface TestServices {
   readonly close: () => void;
 }
 
-// The real skill graph from data/, and a fresh in-memory database, so a test runs against the
-// same ids and tables as the service.
+// The real skill graph and goal templates from data/, and a fresh in-memory database, so a
+// test runs against the same ids and tables as the service.
 export function createTestServices(): TestServices {
   const database = openMigratedDatabase();
+  const skillGraph = loadSkillGraph();
   return {
     services: {
-      skillGraph: loadSkillGraph(),
+      skillGraph,
+      goalTemplates: loadGoalTemplates(skillGraph),
       skillProfiles: createSkillProfileRepository(database.db),
     },
     close: database.close,

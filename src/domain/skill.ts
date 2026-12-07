@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import type { Level } from './levels.ts';
+import { type Level, levelSchema } from './levels.ts';
 
 // One definition of what a skill id is, shared by every file that reads ids from data.
 export const skillIdSchema = z.int().positive();
@@ -18,3 +18,8 @@ export interface Prerequisite {
   readonly skillId: SkillId;
   readonly minimumLevel: Level;
 }
+
+// A skill and the level to reach: the one shape of a goal target, a template target and a mapping
+// result, so what the mapping suggests can be sent as it is to the gap analysis and the learning
+// path (docs/domain.md section 6).
+export const skillTargetShape = { skillId: skillIdSchema, level: levelSchema };

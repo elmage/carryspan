@@ -6,7 +6,7 @@ Hours, discounts and thresholds below are editorial estimates, not measurements.
 
 ## 1. Level scale
 
-One integer scale, 0 to 4. The plan's "levels 1 to 4" and its none-to-expert enum are the same scale seen two ways: the enum has five names, four of them are stored levels (1 to 4), and "none" is the absence of a level. A level is an integer on the wire and in the database; names (`levelNames`) are for display and prompts.
+One integer scale, 0 to 4. The plan's "levels 1 to 4" and its none-to-expert enum are the same scale seen two ways: the enum has five names, four of them are stored levels (1 to 4), and "none" is the absence of a level. A level is an integer on the wire and in the database; names (`LEVEL_NAMES`, and `LEVEL_DESCRIPTIONS` for levels 1 to 4, which words the meaning column) are for display, prompts and briefs.
 
 | Level | Name         | Meaning                                               |
 | ----- | ------------ | ----------------------------------------------------- |
@@ -82,7 +82,7 @@ Edges in `data/skill-overlay.json`: 16 entries, 17 requirements, all hand-writte
 
 ## 4. Skill profile and goal
 
-The Zod schemas are the contract; these types are their `z.infer`. The profile schema lives in src/domain/skill-profile.ts, so its rules stay in the pure domain; src/http/schemas/skill-profile.ts reuses it for the routes and adds the stored `id`. So far the stored goal holds `type` and `text`: the `targets` and `excludedSkillIds` below arrive in the body of each gap analysis request (section 7) until goal mapping stores them.
+The Zod schemas are the contract; these types are their `z.infer`. The profile schema lives in src/domain/skill-profile.ts, so its rules stay in the pure domain; src/http/schemas/skill-profile.ts reuses it for the routes and adds the stored `id`. So far the stored goal holds `type` and `text`: the `targets` and `excludedSkillIds` below arrive in the body of each gap analysis request (section 7) and each learning path request (section 8) until goal mapping stores them. The goal templates (section 6) suggest them.
 
 ```ts
 type SkillId = number;
@@ -129,7 +129,7 @@ hours(skill, from, to) = floor( (sum(stepHoursByLevel[level] for level in from+1
 
 ## 6. Goal templates
 
-`data/goal-templates.json`: `{ id, name, type, keywords, targets: [{ skillId, level }] }`. They are the no-LLM fallback; keyword matching is specified in docs/agent.md. Format: `Name id:level`.
+`data/goal-templates.json`: `{ id, name, type, keywords, targets: [{ skillId, level }] }`. They are the no-LLM goal mapping, and the fallback of the LLM goal mapper (docs/agent.md, not written yet). The file is camelCase and strict like the overlay, and holds `{ version: 1, templates: [...] }`. Targets are in file order. Format: `Name id:level`.
 
 | Template id            | Targets                                                                                                                                                                                 |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -138,6 +138,28 @@ hours(skill, from, to) = floor( (sum(stepHoursByLevel[level] for level in from+1
 | `backend-python`       | Python 75:3, FastAPI 430:3, REST API 377:3, PostgreSQL 14:3, Redis 19:2, Docker 13:2, Git 233:2                                                                                         |
 | `devops-cloud`         | Linux 204:3, Bash 97:2, Git 233:2, Docker 13:3, Kubernetes 88:3, Terraform 152:2, AWS 17:3, GitHub Actions 1183:3, Grafana 134:2                                                        |
 | `data-analyst`         | SQL 92:3, Python 75:3, Pandas 173:3, NumPy 167:2, Data Analytics 315:3, Tableau 454:2, Git 233:2                                                                                        |
+
+Type and keywords of each template. The name is the label shown to the user. tests/data/goal-templates.test.ts pins the whole file, so a change here changes it with the file.
+
+| Template id | Type | Keywords |
+| --- | --- | --- |
+| `ai-engineer-rag` | role | ai, rag, llm, genai, generative ai, openai, langchain, prompt |
+| `backend-python` | role | python, backend, back end, fastapi, django, flask, api |
+| `data-analyst` | role | data, analyst, analytics, sql, pandas, tableau, dashboards, bi |
+| `devops-cloud` | role | devops, cloud, kubernetes, docker, terraform, aws, sre, infrastructure, ci/cd, platform |
+| `fullstack-typescript` | stack | typescript, javascript, full stack, fullstack, react, next.js, node.js, node, frontend |
+
+At start-up, after the graph, the service reads and validates the file, and it does not start if that fails. `InvalidGoalTemplatesError` lists every problem in one pass, with one limit: a wrong shape stops the other checks. The rules: `version` is 1 and the template list is not empty; each `id` is kebab-case and unique; `name` is not empty; `type` is a goal type (section 4); `keywords` and `targets` are not empty; no keyword is empty or repeated once normalized (below); every target skill is in skills.json, listed once per template, at a level 1 to 4; a key the file does not know fails start-up.
+
+**Matching.** `mapGoalByTemplate(goal, templates)` is a pure function of the goal type and text:
+
+1. Normalize the goal text and every keyword: lower case, each run of characters other than `a` to `z` and `0` to `9` becomes one space, then trim. So `Node.js` and `node js` read the same.
+2. A keyword matches when its words occur side by side, as whole words, in the text: `rag` does not match "drag", and `generative ai` does not match "AI that is generative".
+3. A template scores one point per matching keyword, however often it occurs.
+4. The highest score wins. A tie goes to the template whose `type` equals the goal type, then to the lowest template id. Only a template that scores at least 1 can win.
+5. When none scores, the answer is `{ templateId: null, targets: [] }` and the user enters the targets by hand.
+
+API: `GET /skill-profiles/:id/goal-mapping` answers 200 with `{ templateId, targets }` for the stored goal. The targets are suggestions: it stores nothing, and the user may edit them before sending them to the gap analysis or the learning path. An unknown profile is a 404, a bad id is a 400.
 
 ## 7. Gap analysis
 
@@ -164,7 +186,7 @@ API: `POST /skill-profiles/:id/gap-analysis` takes `{ targets, excludedSkillIds 
 | `large-plan`            | warning  | Total hours are over 250 (`largePlanHours`).                                                      |
 | `goal-already-met`      | info     | The gap is empty and `alreadyMet` is not.                                                         |
 
-A `PlanWarning` is `{ code, severity, skillIds }`: `skillIds` is the one gap skill concerned (`excluded-prerequisite`: the kept skill, then the excluded one; `large-plan` and `goal-already-met`: empty). Warnings sort by code, then `skillIds`. Codes, severities, `origin` and `reason` values are kebab-case strings, closed Zod enums. Typed errors, thrown and mapped by the HTTP error handler: `UnknownSkillError` (400), `InvalidProfileError` (400) and `SkillProfileNotFoundError` (404) exist; `InvalidLevelError` does not yet, because the Zod schema rejects a level before any domain code sees it. A body or id that breaks its Zod schema is a 400 too, a request that matches no route is a 404 with code `not-found`, and anything else is a 500 with a generic body and the cause in the log. Every other 4xx that Fastify raises itself (malformed JSON, a body that is too large, an unsupported media type) keeps its own status under the one code `bad-request`, so a client branches on the status, not on a code per cause. Every error body is `{ code, message, issues? }`, with `code` a kebab-case value of a closed enum. Start-up errors, which stop the service before it serves a request and never reach the handler: `InvalidOverlayError`, `InvalidSkillGraphError`.
+A `PlanWarning` is `{ code, severity, skillIds }`: `skillIds` is the one gap skill concerned (`excluded-prerequisite`: the kept skill, then the excluded one; `large-plan` and `goal-already-met`: empty). Warnings sort by code, then `skillIds`. Codes, severities, `origin` and `reason` values are kebab-case strings, closed Zod enums. Typed errors, thrown and mapped by the HTTP error handler: `UnknownSkillError` (400), `InvalidProfileError` (400) and `SkillProfileNotFoundError` (404) exist; `InvalidLevelError` does not yet, because the Zod schema rejects a level before any domain code sees it. A body or id that breaks its Zod schema is a 400 too, a request that matches no route is a 404 with code `not-found`, and anything else is a 500 with a generic body and the cause in the log. Every other 4xx that Fastify raises itself (malformed JSON, a body that is too large, an unsupported media type) keeps its own status under the one code `bad-request`, so a client branches on the status, not on a code per cause. Every error body is `{ code, message, issues? }`, with `code` a kebab-case value of a closed enum. Start-up errors, which stop the service before it serves a request and never reach the handler: `InvalidOverlayError`, `InvalidSkillGraphError`, `InvalidGoalTemplatesError`.
 
 ## 8. Ordering
 
@@ -177,6 +199,28 @@ Hard constraint: for each unmet overlay edge between two gap skills, the prerequ
 
 The next step is position 1. It has no unmet prerequisite by construction. The tie-breaks know nothing about the goal's headline skill, so a big goal skill can land last (see example 1); the LLM layer may reorder within the hard constraints.
 
+The edges are the unmet overlay edges between kept gap skills that section 7 lists as `requiredBy`. A step reached by two routes counts once as an unlock.
+
+**Learning path.** A path is the gap in this order, numbered from 1, each step with a baseline brief (below) and the total of the hours. `planLearningPath` is a pure function: it is what the user sees when the LLM layer cannot personalize the plan.
+
+```ts
+interface LearningPath {
+  readonly steps: readonly PathStep[];
+  readonly totalHours: number;
+  readonly warnings: readonly PlanWarning[]; // those of the gap analysis
+}
+```
+
+API: `POST /skill-profiles/:id/learning-path` takes the body of the gap analysis, `{ targets, excludedSkillIds }`, and answers 200 with the `LearningPath` of the stored profile. It is a `PathVersion` (section 9) without the version number, because nothing stores a path yet. It is computed per request and stores nothing. An unknown profile is a 404; a bad id or body is a 400.
+
+**Baseline brief.** Each step carries a brief of three sentences, written from the step and the graph alone (`writeBaselineBrief`). Skills are named as in skills.json. A list of names reads `A`, `A and B` or `A, B and C`, in `requiredBy` order.
+
+1. What to learn: `Learn {skill} to {toName}: {toDescription}.` when `fromLevel` is 0, otherwise `Take {skill} from {fromName} to {toName}: {toDescription}.` The names and descriptions are `LEVEL_NAMES` and `LEVEL_DESCRIPTIONS` (section 1).
+2. Why it is there: with an empty `requiredBy`, `Your goal asks for it.` A goal step with `requiredBy`: `Your goal asks for it, and {names} build on it.` A prerequisite step: `{names} build on it.` The verb is `builds` for one name.
+3. Effort: `About {hours} hours.`
+
+Python in example 1 reads: `Learn Python to advanced: designs and reviews; debugs without help. Your goal asks for it, and AI Engineering builds on it. About 56 hours.`
+
 ## 9. Progress and replan
 
 Only open steps appear in a path version.
@@ -188,7 +232,10 @@ interface GapStep extends StepTerms {
   readonly origin: 'goal' | 'prerequisite';
   readonly requiredBy: readonly SkillId[];
 }
-interface PathStep extends GapStep { readonly position: number } // 1-based
+interface PathStep extends GapStep {
+  readonly position: number; // 1-based
+  readonly brief: string; // section 8; the LLM layer may replace it
+}
 interface PathVersion {
   readonly version: number;
   readonly steps: readonly PathStep[];

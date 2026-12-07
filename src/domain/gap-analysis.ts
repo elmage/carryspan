@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { assertSkillIdsMatchGraph } from './assert-skill-ids-match-graph.ts';
-import { LARGE_PLAN_HOURS, type LevelLookup, estimateHours } from './effort.ts';
+import { LARGE_PLAN_HOURS, type LevelLookup, estimateHours, sumHours } from './effort.ts';
 import { type Level, NO_LEVEL, levelOrNoneSchema, levelSchema } from './levels.ts';
 import {
   type PlanWarning,
@@ -11,12 +11,12 @@ import {
 } from './plan-warning.ts';
 import type { SkillGraph } from './skill-graph.ts';
 import type { SkillProfile } from './skill-profile.ts';
-import { type Prerequisite, type SkillId, skillIdSchema } from './skill.ts';
+import { type Prerequisite, type SkillId, skillIdSchema, skillTargetShape } from './skill.ts';
 
 // What the goal asks for (docs/domain.md section 4). Skills the user adds are more targets;
 // skills the user removes are exclusions, which also keep them out as prerequisites.
 export const goalSkillsSchema = z.object({
-  targets: z.array(z.object({ skillId: skillIdSchema, level: levelSchema })),
+  targets: z.array(z.object(skillTargetShape)),
   excludedSkillIds: z.array(skillIdSchema),
 });
 
@@ -271,7 +271,7 @@ function wholeGapWarnings(
   steps: readonly GapStep[],
   alreadyMet: readonly SkillId[],
 ): PlanWarning[] {
-  const totalHours = steps.reduce((sum, { hours }) => sum + hours, 0);
+  const totalHours = sumHours(steps);
   return [
     ...(totalHours > LARGE_PLAN_HOURS ? [createWarning('large-plan')] : []),
     ...(steps.length === 0 && alreadyMet.length > 0 ? [createWarning('goal-already-met')] : []),

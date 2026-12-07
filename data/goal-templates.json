@@ -1,0 +1,108 @@
+{
+  "version": 1,
+  "templates": [
+    {
+      "id": "ai-engineer-rag",
+      "name": "AI engineer building RAG apps",
+      "type": "role",
+      "keywords": ["ai", "rag", "llm", "genai", "generative ai", "openai", "langchain", "prompt"],
+      "targets": [
+        { "skillId": 1336, "level": 1 },
+        { "skillId": 1574, "level": 2 },
+        { "skillId": 559, "level": 3 },
+        { "skillId": 1319, "level": 3 },
+        { "skillId": 558, "level": 2 },
+        { "skillId": 1628, "level": 2 },
+        { "skillId": 75, "level": 3 },
+        { "skillId": 612, "level": 2 },
+        { "skillId": 14, "level": 2 },
+        { "skillId": 13, "level": 2 },
+        { "skillId": 377, "level": 3 }
+      ]
+    },
+    {
+      "id": "backend-python",
+      "name": "Backend Python developer",
+      "type": "role",
+      "keywords": ["python", "backend", "back end", "fastapi", "django", "flask", "api"],
+      "targets": [
+        { "skillId": 75, "level": 3 },
+        { "skillId": 430, "level": 3 },
+        { "skillId": 377, "level": 3 },
+        { "skillId": 14, "level": 3 },
+        { "skillId": 19, "level": 2 },
+        { "skillId": 13, "level": 2 },
+        { "skillId": 233, "level": 2 }
+      ]
+    },
+    {
+      "id": "data-analyst",
+      "name": "Data analyst",
+      "type": "role",
+      "keywords": ["data", "analyst", "analytics", "sql", "pandas", "tableau", "dashboards", "bi"],
+      "targets": [
+        { "skillId": 92, "level": 3 },
+        { "skillId": 75, "level": 3 },
+        { "skillId": 173, "level": 3 },
+        { "skillId": 167, "level": 2 },
+        { "skillId": 315, "level": 3 },
+        { "skillId": 454, "level": 2 },
+        { "skillId": 233, "level": 2 }
+      ]
+    },
+    {
+      "id": "devops-cloud",
+      "name": "DevOps and cloud engineer",
+      "type": "role",
+      "keywords": [
+        "devops",
+        "cloud",
+        "kubernetes",
+        "docker",
+        "terraform",
+        "aws",
+        "sre",
+        "infrastructure",
+        "ci/cd",
+        "platform"
+      ],
+      "targets": [
+        { "skillId": 204, "level": 3 },
+        { "skillId": 97, "level": 2 },
+        { "skillId": 233, "level": 2 },
+        { "skillId": 13, "level": 3 },
+        { "skillId": 88, "level": 3 },
+        { "skillId": 152, "level": 2 },
+        { "skillId": 17, "level": 3 },
+        { "skillId": 1183, "level": 3 },
+        { "skillId": 134, "level": 2 }
+      ]
+    },
+    {
+      "id": "fullstack-typescript",
+      "name": "Full-stack TypeScript developer",
+      "type": "stack",
+      "keywords": [
+        "typescript",
+        "javascript",
+        "full stack",
+        "fullstack",
+        "react",
+        "next.js",
+        "node.js",
+        "node",
+        "frontend"
+      ],
+      "targets": [
+        { "skillId": 7, "level": 3 },
+        { "skillId": 26, "level": 3 },
+        { "skillId": 33, "level": 3 },
+        { "skillId": 9, "level": 3 },
+        { "skillId": 113, "level": 2 },
+        { "skillId": 377, "level": 3 },
+        { "skillId": 14, "level": 2 },
+        { "skillId": 233, "level": 2 }
+      ]
+    }
+  ]
+}

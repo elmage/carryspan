@@ -99,6 +99,8 @@ describe('OpenAPI docs', () => {
         'post /skill-profiles',
         'get /skill-profiles/:id',
         'post /skill-profiles/:id/gap-analysis',
+        'post /skill-profiles/:id/learning-path',
+        'get /skill-profiles/:id/goal-mapping',
       ]),
     );
     for (const { route, method } of documented) {

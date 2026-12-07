@@ -1,6 +1,5 @@
 import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
 
-import { SkillProfileNotFoundError } from '../../domain/errors.ts';
 import { assertProfileMatchesGraph } from '../../domain/skill-profile.ts';
 import type { AppServices } from '../app.ts';
 import { errorResponseSchema } from '../schemas/error.ts';
@@ -9,6 +8,7 @@ import {
   skillProfileParamsSchema,
   skillProfileResponseSchema,
 } from '../schemas/skill-profile.ts';
+import { requireSkillProfile } from './require-skill-profile.ts';
 
 const TAGS = ['skill profiles'];
 const CREATED = 201;
@@ -49,11 +49,7 @@ export function skillProfileRoutes({
           },
         },
       },
-      (request) => {
-        const profile = skillProfiles.findById(request.params.id);
-        if (profile === undefined) throw new SkillProfileNotFoundError(request.params.id);
-        return profile;
-      },
+      (request) => requireSkillProfile(skillProfiles, request.params.id),
     );
 
     done();

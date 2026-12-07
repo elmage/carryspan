@@ -1,11 +1,12 @@
 import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
 
-import { SkillProfileNotFoundError } from '../../domain/errors.ts';
 import { analyzeGap } from '../../domain/gap-analysis.ts';
 import type { AppServices } from '../app.ts';
 import { errorResponseSchema } from '../schemas/error.ts';
-import { gapAnalysisBodySchema, gapAnalysisResponseSchema } from '../schemas/gap-analysis.ts';
+import { gapAnalysisResponseSchema } from '../schemas/gap-analysis.ts';
+import { goalSkillsBodySchema } from '../schemas/goal-skills.ts';
 import { skillProfileParamsSchema } from '../schemas/skill-profile.ts';
+import { requireSkillProfile } from './require-skill-profile.ts';
 
 const TAGS = ['gap analysis'];
 
@@ -24,7 +25,7 @@ export function gapAnalysisRoutes({
           description: 'Computed for each request from the stored profile; nothing is stored.',
           tags: TAGS,
           params: skillProfileParamsSchema,
-          body: gapAnalysisBodySchema,
+          body: goalSkillsBodySchema,
           response: {
             200: gapAnalysisResponseSchema,
             400: errorResponseSchema,
@@ -32,11 +33,8 @@ export function gapAnalysisRoutes({
           },
         },
       },
-      (request) => {
-        const profile = skillProfiles.findById(request.params.id);
-        if (profile === undefined) throw new SkillProfileNotFoundError(request.params.id);
-        return analyzeGap(profile, request.body, skillGraph);
-      },
+      (request) =>
+        analyzeGap(requireSkillProfile(skillProfiles, request.params.id), request.body, skillGraph),
     );
 
     done();

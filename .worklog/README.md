@@ -189,8 +189,21 @@ Copy the block below once per decision.
 - **Commits:**
 - **Looking back:**
 
+### D13. Goal mapping and path as two routes, with the no-LLM matching rules specified in docs/domain.md
+
+- **When:** day 3
+- **Area:** architecture
+- **Context:** The learning path needed the goal templates as the no-LLM goal mapping. The gap analysis route takes its targets in the body, and docs/domain.md section 6 said the matching rules would live in docs/agent.md, which does not exist yet. AGENTS.md says that file must exist before any work in src/agent.
+- **Options considered:** Routes: two (a path route with targets in the body, and a goal-mapping route for the stored goal text), or one route with optional targets that maps the stored goal when none are sent and needs a rule for "no template matches". Spec: the rules in docs/domain.md with the code in src/domain, or write docs/agent.md first and put the fallback in src/agent.
+- **Choice:** Two routes. `POST /skill-profiles/:id/learning-path` takes `{ targets, excludedSkillIds }` like gap analysis. `GET /skill-profiles/:id/goal-mapping` answers `{ templateId, targets }`, or `{ templateId: null, targets: [] }` when nothing matches. The matching rules (normalize, whole-word keywords, score, tie-breaks) are in docs/domain.md section 6, and the code is pure functions in src/domain.
+- **Why:** Mapping and path stay separate, so the LLM mapper and the LLM personalizer later each replace the fallback of one route, not both behind one request. Matching is deterministic, so it needs no agent design before any LLM call exists, and with nothing under src/agent the failure-auditor has nothing to audit. Trade-off: the path route does not read the stored goal itself, so a client passes the targets it got from the mapping route; docs/agent.md and the fault fetch wait for the LLM work.
+- **Agent's role:** I had Claude plan the learning path. It put both questions to me and recommended the two routes and the domain.md spec; I took both unchanged and approved the plan as written. Claude chose the keyword table, the tie-break order and fast-check for the property test, which I installed.
+- **Commits:**
+- **Looking back:**
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
 
 - D10 was decided in the spec commit 83059a9, before its entry existed, so that commit carries only `Decision: D2`. Every later commit that carries D10 out has the D10 trailer.
+- D13 was decided while planning the learning path commit 54e3a40, before its entry existed, so that commit carries only `Decision: D2`. Every later commit that carries D13 out has the D13 trailer.
