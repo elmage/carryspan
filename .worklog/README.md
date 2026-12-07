@@ -66,7 +66,7 @@ Copy the block below once per decision.
 - **Choice:** Gap, ordering and progress are pure functions. Claude maps goals and personalizes plans behind one interface, with a deterministic fallback.
 - **Why:** All five capabilities work without the API, failures degrade to a labeled baseline instead of an error, and the domain is testable offline. Trade-off: two implementations of the planner interface.
 - **Agent's role:** I had Claude (in chat, during planning) research the brief and propose an architecture. It suggested a deterministic core with the LLM as an optional layer. I accepted it because the app keeps working when the API fails or there's no key. Claude Code implements it from day 1.
-- **Commits:** 49d4b97, 703f178, 83059a9
+- **Commits:** 49d4b97, 703f178, 83059a9, de86fb6, 5d600df, ffb03fb, 9c7257c
 - **Looking back:**
 
 ### D3. HTTP API first, thin UI last
@@ -90,7 +90,7 @@ Copy the block below once per decision.
 - **Choice:** Deny rules for .env, sandbox read denial, ANTHROPIC_API_KEY hidden from sandboxed commands, the key only in .env loaded by the app, gitleaks pre-commit hook, added with the scaffold.
 - **Why:** Each layer closes a path the others leave open, per Proxify's canary tests. Trade-off: Claude cannot run the app against the real API, so I run live checks myself.
 - **Agent's role:** Claude wrote the settings and hooks from my spec; I reviewed each file and ran the canary test. A Claude Code review pass found gaps in the hooks (unprotected files, fail-open guards); I had them fixed and re-checked.
-- **Commits:** 3830030, 8040c6f, ef8d95c
+- **Commits:** d6c6541, 3830030, 8040c6f, ef8d95c
 - **Looking back:**
 
 ### D5. SQLite via Drizzle for storage
@@ -102,7 +102,7 @@ Copy the block below once per decision.
 - **Choice:** SQLite through Drizzle, with better-sqlite3 as the driver.
 - **Why:** It works offline with no setup, and reviewers can run and demo it after a plain pnpm install. Schema and queries are typed TypeScript, which suits a stack where idiom is scored. better-sqlite3 is synchronous and :memory: databases need no cleanup, so database tests run in milliseconds. I took better-sqlite3 over node:sqlite by default, mainly for Drizzle support: it has years of production use and good documentation, while node:sqlite is newer and I am not sure how stable it is with the Drizzle version in use. Trade-off: one writer at a time, and a native module to build.
 - **Agent's role:** I specified SQLite with Drizzle in AGENTS.md. I had Claude Code wire it up with better-sqlite3 and check it loads on Node 26 (it does, 13.2.0); it named node:sqlite as the fallback. Nothing was overruled.
-- **Commits:** 4451d8e
+- **Commits:** 4451d8e, de86fb6
 - **Looking back:**
 
 ### D6. One root package, unprefixed routes and an explicit dev proxy
@@ -162,7 +162,7 @@ Copy the block below once per decision.
 - **Choice:** One integer scale 0 to 4, with 0 never stored. Hard prerequisites only from `data/skill-overlay.json` (16 entries, 17 edges); parents give a soft sort preference, a transfer discount and a warning. Effort is 8, 16, 32 and 64 hours per level step, minus 25% when the parent is known or 15% when a sibling is known (level 2 or more), rounded once per skill.
 - **Why:** Integers compare and subtract, and the five names are labels on the same scale. The data shows parents are not prerequisites (Next.js sits under Node.js but needs React.js), so only written edges may block. Constants keep paths reproducible and testable offline, and the LLM can refine them later. Trade-offs: the hours and discounts are estimates I accepted, not measurements; with 17 edges, most of the 100 skills have no overlay prerequisite.
 - **Agent's role:** I asked Claude Code to list candidate cross-branch prerequisite edges from the real skill IDs and wait for my pick. It proposed 20 candidates with 23 edges between them; I kept 17 edges and dropped 6: OpenAI API -> REST API, FastAPI -> REST API, Microservices -> REST API, Microservices -> Docker, Data Engineering -> Python and Docker -> Linux, using the rule that an edge must be a hard prerequisite. Claude then updated the spec to match the overlay. My plan input fixed the structure (level names, parents as soft edges, a hand-written overlay, ordering and diff fields), while Claude chose the numbers (hours, the two discounts, the 250-hour warning), took the overlay file name from AGENTS.md instead of the plan input, and wrote the rules for the gaps. A subagent reviewed the spec twice and Claude fixed the ambiguities it found; I approved the plan without changes.
-- **Commits:** 83059a9
+- **Commits:** 83059a9, b21a354, 360cda2, d7b3183, 4759105, 5d600df
 - **Looking back:**
 
 ### D11. Skill graph: a pure builder in the domain, file reading outside it, and its own error for skills.json
@@ -174,7 +174,7 @@ Copy the block below once per decision.
 - **Choice:** `buildSkillGraph(skillsJson, overlayJson)` in `src/domain` does all validation and the lookups. `src/load-skill-graph.ts` reads and parses the two files and runs at start-up, so a broken file stops the service. skills.json problems throw `InvalidSkillGraphError`, overlay problems `InvalidOverlayError`, and both list the problems they find in one pass.
 - **Why:** The domain stays free of I/O, so every rule is tested with inline data and no files, and the lint boundary stays as written. JSON imports would fix file paths inside the domain and leave read errors untestable, and the lint rule is config I do not change without asking. A separate error tells you which file to fix. Trade-off: two modules instead of one, and the spec text had to change.
 - **Agent's role:** My instruction said to build the module in `src/domain`. Claude found the lint ban while planning, proposed the split and the new error, and flagged the split as a deviation from "in src/domain". I approved the plan without changes.
-- **Commits:**
+- **Commits:** b21a354, 360cda2, d7b3183, 4759105
 - **Looking back:**
 
 ### D12. Test-first for all new code, with a strict red step
@@ -186,7 +186,7 @@ Copy the block below once per decision.
 - **Choice:** Every feature and bug fix under src/ and in web/src/lib starts with a failing test, run alone, whose failing output is shown in the session before the code. It must fail on the behavior under test, not on a typo, a bad import or a type error, so new code gets a stub with a wrong return value first. Green is the least code that passes, and the code is fixed, not the test. Test and code land in the same commit, and tests run offline. LLM features are built in a fixed order: fallback, Zod schema and validator, the call against a canned response, one fault-injection test per failure mode (it asserts the fallback result and the one log line). The first LLM feature creates the fault fetch, and docs/agent.md is written before any src/agent work. Each new prompt ships eval cases and offline canned-output tests; pnpm eval stays outside the loop and the human runs it. Svelte components are not unit-tested; their logic lives in web/src/lib.
 - **Why:** A test that passes before the code exists proves nothing, so the red output is the evidence that it checks something. Test and code in one commit keep pnpm test green at every commit. A written rule applies the same way in every session, which per-task judgment does not. I rejected a DOM test setup because it adds a dependency and test config for little gain on a thin UI. Trade-off: markup and styling are checked by pnpm typecheck and by eye, not by tests.
 - **Agent's role:** I wrote the rule alone, after Claude Code wrote code before its tests. Claude did not propose or draft it, so nothing was overruled. Claude Code follows it from now on.
-- **Commits:**
+- **Commits:** 2649ad3
 - **Looking back:**
 
 ### D13. Goal mapping and path as two routes, with the no-LLM matching rules specified in docs/domain.md
@@ -198,7 +198,7 @@ Copy the block below once per decision.
 - **Choice:** Two routes. `POST /skill-profiles/:id/learning-path` takes `{ targets, excludedSkillIds }` like gap analysis. `GET /skill-profiles/:id/goal-mapping` answers `{ templateId, targets }`, or `{ templateId: null, targets: [] }` when nothing matches. The matching rules (normalize, whole-word keywords, score, tie-breaks) are in docs/domain.md section 6, and the code is pure functions in src/domain.
 - **Why:** Mapping and path stay separate, so the LLM mapper and the LLM personalizer later each replace the fallback of one route, not both behind one request. Matching is deterministic, so it needs no agent design before any LLM call exists, and with nothing under src/agent the failure-auditor has nothing to audit. Trade-off: the path route does not read the stored goal itself, so a client passes the targets it got from the mapping route; docs/agent.md and the fault fetch wait for the LLM work.
 - **Agent's role:** I had Claude plan the learning path. It put both questions to me and recommended the two routes and the domain.md spec; I took both unchanged and approved the plan as written. Claude chose the keyword table, the tie-break order and fast-check for the property test, which I installed.
-- **Commits:**
+- **Commits:** ffb03fb
 - **Looking back:**
 
 ### D14. Progress as a state derived from the profile, with path versions stored as JSON snapshots
@@ -210,7 +210,7 @@ Copy the block below once per decision.
 - **Choice:** A step is done when the profile level of its skill is at least its target level, and no progress is stored. Marking done sets the level to the larger of the current and target levels and keeps the years. Posting the goal replans and stores a new version, or answers 200 with an empty diff and stores nothing when the plan is identical. The before-values describe the old version as it stands at replan time (example 2: 270 to 266 h, next step 75 to 75). A version is stored once as JSON (steps and warnings), keyed by profile and version number, and parsed with the domain schema on read.
 - **Why:** The version list grows only when I post a goal, so a replan is one visible event and example 2 reads as written: two marks, one diff. Marking stays cheap, and the stored hours stay as planned until the next replan. The before-values show what the replan itself changes, and they match what the progress route showed just before it. A version is written once and read whole, and no query looks inside it, so JSON avoids four or five tables; the CHECKs and the parse on read guard its shape. Trade-offs: a discount a finished skill gives its siblings shows only at the next replan, and the stored steps cannot be queried one by one.
 - **Agent's role:** I had Claude plan the progress check. It put the two questions to me with a recommendation each, and I took both unchanged and approved the plan as written. Claude proposed the JSON storage and the four routes (201 when a version is stored, 200 when nothing changed) in that plan, and I approved them with it.
-- **Commits:**
+- **Commits:** 9c7257c
 - **Looking back:**
 
 ## Anything else
@@ -218,4 +218,3 @@ Copy the block below once per decision.
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
 
 - D10 was decided in the spec commit 83059a9, before its entry existed, so that commit carries only `Decision: D2`. Every later commit that carries D10 out has the D10 trailer.
-- D13 was decided while planning the learning path commit 54e3a40, before its entry existed, so that commit carries only `Decision: D2`. Every later commit that carries D13 out has the D13 trailer.
