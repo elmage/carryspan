@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { InvalidProfileError, UnknownSkillError } from './errors.ts';
+import { assertSkillIdsMatchGraph } from './assert-skill-ids-match-graph.ts';
 import { levelSchema } from './levels.ts';
 import { skillIdSchema } from './skill.ts';
 import type { SkillGraph } from './skill-graph.ts';
@@ -36,21 +36,9 @@ export type SkillProfile = z.infer<typeof skillProfileSchema>;
 // A profile once it is stored: the id is the database's, never the client's.
 export type StoredSkillProfile = SkillProfile & { readonly id: number };
 
-// The first unknown id wins, in profile order: the user fixes one id, not a list of them.
-// Repeated ids are all reported, ascending, because they are one mistake seen several times.
 export function assertProfileMatchesGraph(profile: SkillProfile, graph: SkillGraph): void {
-  const skillIds = profile.skills.map(({ skillId }) => skillId);
-
-  const unknownId = skillIds.find((skillId) => !graph.hasSkill(skillId));
-  if (unknownId !== undefined) throw new UnknownSkillError(unknownId);
-
-  const repeatedIds = [...Map.groupBy(skillIds, (skillId) => skillId)]
-    .filter(([, group]) => group.length > 1)
-    .map(([skillId]) => skillId)
-    .toSorted((first, second) => first - second);
-  if (repeatedIds.length > 0) {
-    throw new InvalidProfileError(
-      repeatedIds.map((skillId) => `skill ${String(skillId)} is listed more than once`),
-    );
-  }
+  assertSkillIdsMatchGraph(
+    [{ noun: 'skill', skillIds: profile.skills.map(({ skillId }) => skillId) }],
+    graph,
+  );
 }

@@ -82,7 +82,7 @@ Edges in `data/skill-overlay.json`: 16 entries, 17 requirements, all hand-writte
 
 ## 4. Skill profile and goal
 
-The Zod schemas are the contract; these types are their `z.infer`. The profile schema lives in src/domain/skill-profile.ts, so its rules stay in the pure domain; src/http/schemas/skill-profile.ts reuses it for the routes and adds the stored `id`. So far the goal holds `type` and `text`: the `targets` and `excludedSkillIds` below arrive with goal mapping.
+The Zod schemas are the contract; these types are their `z.infer`. The profile schema lives in src/domain/skill-profile.ts, so its rules stay in the pure domain; src/http/schemas/skill-profile.ts reuses it for the routes and adds the stored `id`. So far the stored goal holds `type` and `text`: the `targets` and `excludedSkillIds` below arrive in the body of each gap analysis request (section 7) until goal mapping stores them.
 
 ```ts
 type SkillId = number;
@@ -149,7 +149,11 @@ Input: profile, targets, exclusions, graph, overlay. Output: `GapAnalysis { step
 4. Cost every step with section 5.
 5. Emit warnings from this final state only.
 
-A gap step (`GapStep`, section 9) has `fromLevel` = the profile level and `toLevel` = the required level. Extras are `goal` steps. `requiredBy` lists, ascending by id, the kept gap skills with an unmet edge to this step's skill; it is empty for a plain goal step.
+A gap step (`GapStep`, section 9) has `fromLevel` = the profile level and `toLevel` = the required level. Extras are `goal` steps. `requiredBy` lists, ascending by id, the kept gap skills with an unmet edge to this step's skill; it is empty for a plain goal step. Steps come ascending by skill id, and so does `alreadyMet`; the order of the path is section 8.
+
+Before step 1 the targets and exclusions are checked like a profile: the first unknown id, targets before exclusions, throws `UnknownSkillError`; then every id repeated within the targets or within the exclusions throws `InvalidProfileError`, all of them listed, targets first, each list ascending. A skill that is both a target and excluded is not an error: step 1 excludes it.
+
+API: `POST /skill-profiles/:id/gap-analysis` takes `{ targets, excludedSkillIds }` and answers 200 with the `GapAnalysis` of the stored profile. It is computed per request and stores nothing. An unknown profile is a 404; a bad id or body is a 400.
 
 | Warning                 | Severity | When                                                                                              |
 | ----------------------- | -------- | ------------------------------------------------------------------------------------------------- |

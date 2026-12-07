@@ -12,7 +12,9 @@ const EXAMPLE_PROFILE = {
     { skillId: 377, level: 3, yearsOfExperience: 4 }, // REST API
     { skillId: 233, level: 3, yearsOfExperience: 6 }, // Git
     { skillId: 7, level: 2, yearsOfExperience: 2 }, // JavaScript
+    { skillId: 19, level: 1, yearsOfExperience: 1 }, // Redis
     { skillId: 13, level: 1, yearsOfExperience: 0.5 }, // Docker
+    { skillId: 14, level: 1, yearsOfExperience: 0.5 }, // PostgreSQL
   ],
   goal: { type: 'role', text: 'AI engineer building RAG apps' },
   dailyMinutes: 60,

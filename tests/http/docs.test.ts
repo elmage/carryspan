@@ -94,7 +94,12 @@ describe('OpenAPI docs', () => {
 
     // Assert
     expect(documented.map(({ route, method }) => `${method} ${route.url}`)).toEqual(
-      expect.arrayContaining(['get /health', 'post /skill-profiles', 'get /skill-profiles/:id']),
+      expect.arrayContaining([
+        'get /health',
+        'post /skill-profiles',
+        'get /skill-profiles/:id',
+        'post /skill-profiles/:id/gap-analysis',
+      ]),
     );
     for (const { route, method } of documented) {
       const operation = spec.paths?.[openApiPath(route.url)]?.[method];

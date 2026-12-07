@@ -50,8 +50,9 @@ export class SkillProfileNotFoundError extends Error {
   }
 }
 
-// A skill profile breaks a rule that only the whole profile can show, such as a skill listed
-// twice. Like UnknownSkillError it reaches callers at run time and the HTTP layer maps it.
+// A skill profile, or the targets and exclusions a gap analysis gets with it, breaks a rule
+// that only the whole list can show, such as a skill listed twice (docs/domain.md section 4).
+// Like UnknownSkillError it reaches callers at run time and the HTTP layer maps it.
 export class InvalidProfileError extends IssuesError {
   constructor(issues: readonly string[]) {
     super('Invalid skill profile', issues);
