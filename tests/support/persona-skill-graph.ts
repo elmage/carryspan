@@ -82,6 +82,17 @@ export const PERSONA_SKILLS: SkillProfile['skills'] = [
   { skillId: POSTGRESQL, level: 1, yearsOfExperience: 0.5 },
 ];
 
+// The persona with these skills set. A skill that already has a row is replaced, never listed
+// twice, because a profile holds each skill once.
+export function withPersonaSkills(
+  ...changes: SkillProfile['skills']
+): Pick<SkillProfile, 'skills'> {
+  const changedSkillIds = new Set(changes.map(({ skillId }) => skillId));
+  return {
+    skills: [...PERSONA_SKILLS.filter(({ skillId }) => !changedSkillIds.has(skillId)), ...changes],
+  };
+}
+
 // The ai-engineer-rag template of section 6.
 export const AI_ENGINEER_RAG_TARGETS: GoalSkills['targets'] = [
   { skillId: AI, level: 1 },
@@ -96,3 +107,15 @@ export const AI_ENGINEER_RAG_TARGETS: GoalSkills['targets'] = [
   { skillId: DOCKER, level: 2 },
   { skillId: REST_API, level: 3 },
 ];
+
+// Example 1 of section 10: the template as it is.
+export const EXAMPLE_1_GOAL: GoalSkills = {
+  targets: AI_ENGINEER_RAG_TARGETS,
+  excludedSkillIds: [],
+};
+
+// Example 3: Redis added, Docker and Prompt Engineering removed.
+export const EXAMPLE_3_GOAL: GoalSkills = {
+  targets: [...AI_ENGINEER_RAG_TARGETS, { skillId: REDIS, level: 2 }],
+  excludedSkillIds: [DOCKER, PROMPT_ENGINEERING],
+};

@@ -1,0 +1,226 @@
+{
+  "version": "6",
+  "dialect": "sqlite",
+  "id": "862a1893-ab21-415a-a011-195328b5051d",
+  "prevId": "a02d082e-6c49-4d62-8a67-00c3da13505b",
+  "tables": {
+    "path_versions": {
+      "name": "path_versions",
+      "columns": {
+        "profile_id": {
+          "name": "profile_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "total_hours": {
+          "name": "total_hours",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "steps": {
+          "name": "steps",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "warnings": {
+          "name": "warnings",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "path_versions_profile_id_skill_profiles_id_fk": {
+          "name": "path_versions_profile_id_skill_profiles_id_fk",
+          "tableFrom": "path_versions",
+          "tableTo": "skill_profiles",
+          "columnsFrom": [
+            "profile_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "path_versions_profile_id_version_pk": {
+          "columns": [
+            "profile_id",
+            "version"
+          ],
+          "name": "path_versions_profile_id_version_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "path_versions_version_is_positive": {
+          "name": "path_versions_version_is_positive",
+          "value": "\"path_versions\".\"version\" >= 1"
+        },
+        "path_versions_total_hours_not_negative": {
+          "name": "path_versions_total_hours_not_negative",
+          "value": "\"path_versions\".\"total_hours\" >= 0"
+        },
+        "path_versions_steps_is_a_list": {
+          "name": "path_versions_steps_is_a_list",
+          "value": "json_type(\"path_versions\".\"steps\") = 'array'"
+        },
+        "path_versions_warnings_is_a_list": {
+          "name": "path_versions_warnings_is_a_list",
+          "value": "json_type(\"path_versions\".\"warnings\") = 'array'"
+        }
+      }
+    },
+    "skill_profile_skills": {
+      "name": "skill_profile_skills",
+      "columns": {
+        "profile_id": {
+          "name": "profile_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "skill_id": {
+          "name": "skill_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "level": {
+          "name": "level",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "years_of_experience": {
+          "name": "years_of_experience",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "skill_profile_skills_profile_id_skill_profiles_id_fk": {
+          "name": "skill_profile_skills_profile_id_skill_profiles_id_fk",
+          "tableFrom": "skill_profile_skills",
+          "tableTo": "skill_profiles",
+          "columnsFrom": [
+            "profile_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "skill_profile_skills_profile_id_skill_id_pk": {
+          "columns": [
+            "profile_id",
+            "skill_id"
+          ],
+          "name": "skill_profile_skills_profile_id_skill_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "skill_profile_skills_skill_id_is_positive": {
+          "name": "skill_profile_skills_skill_id_is_positive",
+          "value": "\"skill_profile_skills\".\"skill_id\" > 0"
+        },
+        "skill_profile_skills_level_is_stored": {
+          "name": "skill_profile_skills_level_is_stored",
+          "value": "\"skill_profile_skills\".\"level\" in (1, 2, 3, 4)"
+        },
+        "skill_profile_skills_years_not_negative": {
+          "name": "skill_profile_skills_years_not_negative",
+          "value": "\"skill_profile_skills\".\"years_of_experience\" >= 0"
+        }
+      }
+    },
+    "skill_profiles": {
+      "name": "skill_profiles",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "goal_type": {
+          "name": "goal_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "goal_text": {
+          "name": "goal_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "daily_minutes": {
+          "name": "daily_minutes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "skill_profiles_daily_minutes_in_range": {
+          "name": "skill_profiles_daily_minutes_in_range",
+          "value": "\"skill_profiles\".\"daily_minutes\" between 15 and 480"
+        },
+        "skill_profiles_goal_type_is_known": {
+          "name": "skill_profiles_goal_type_is_known",
+          "value": "\"skill_profiles\".\"goal_type\" in ('role', 'project', 'stack')"
+        },
+        "skill_profiles_goal_text_length": {
+          "name": "skill_profiles_goal_text_length",
+          "value": "length(\"skill_profiles\".\"goal_text\") between 1 and 500"
+        }
+      }
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {}
+  }
+}

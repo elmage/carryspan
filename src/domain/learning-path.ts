@@ -17,7 +17,8 @@ export const pathStepSchema = gapStepSchema.extend({
 
 export type PathStep = z.infer<typeof pathStepSchema>;
 
-// Section 9 shape of a path version, without the version number: nothing stores a path yet.
+// A planned path before it is stored: a path version without its number (docs/domain.md
+// section 9).
 export const learningPathSchema = z.object({
   steps: z.array(pathStepSchema),
   totalHours: z.int().nonnegative(),
@@ -25,6 +26,11 @@ export const learningPathSchema = z.object({
 });
 
 export type LearningPath = z.infer<typeof learningPathSchema>;
+
+// A stored path, numbered from 1 per profile. Every step is open when the version is stored.
+export const pathVersionSchema = learningPathSchema.extend({ version: z.int().positive() });
+
+export type PathVersion = z.infer<typeof pathVersionSchema>;
 
 // The no-LLM path: what the user sees whenever the LLM layer cannot personalize the plan.
 export function planLearningPath(

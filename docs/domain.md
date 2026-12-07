@@ -186,7 +186,7 @@ API: `POST /skill-profiles/:id/gap-analysis` takes `{ targets, excludedSkillIds 
 | `large-plan`            | warning  | Total hours are over 250 (`largePlanHours`).                                                      |
 | `goal-already-met`      | info     | The gap is empty and `alreadyMet` is not.                                                         |
 
-A `PlanWarning` is `{ code, severity, skillIds }`: `skillIds` is the one gap skill concerned (`excluded-prerequisite`: the kept skill, then the excluded one; `large-plan` and `goal-already-met`: empty). Warnings sort by code, then `skillIds`. Codes, severities, `origin` and `reason` values are kebab-case strings, closed Zod enums. Typed errors, thrown and mapped by the HTTP error handler: `UnknownSkillError` (400), `InvalidProfileError` (400) and `SkillProfileNotFoundError` (404) exist; `InvalidLevelError` does not yet, because the Zod schema rejects a level before any domain code sees it. A body or id that breaks its Zod schema is a 400 too, a request that matches no route is a 404 with code `not-found`, and anything else is a 500 with a generic body and the cause in the log. Every other 4xx that Fastify raises itself (malformed JSON, a body that is too large, an unsupported media type) keeps its own status under the one code `bad-request`, so a client branches on the status, not on a code per cause. Every error body is `{ code, message, issues? }`, with `code` a kebab-case value of a closed enum. Start-up errors, which stop the service before it serves a request and never reach the handler: `InvalidOverlayError`, `InvalidSkillGraphError`, `InvalidGoalTemplatesError`.
+A `PlanWarning` is `{ code, severity, skillIds }`: `skillIds` is the one gap skill concerned (`excluded-prerequisite`: the kept skill, then the excluded one; `large-plan` and `goal-already-met`: empty). Warnings sort by code, then `skillIds`. Codes, severities, `origin` and `reason` values are kebab-case strings, closed Zod enums. Typed errors, thrown and mapped by the HTTP error handler: `UnknownSkillError` (400), `InvalidProfileError` (400), `SkillProfileNotFoundError` (404), `PathVersionNotFoundError` (404, a version number the profile never stored, or no version yet) and `PathStepNotFoundError` (404, section 9) exist; `InvalidLevelError` does not yet, because the Zod schema rejects a level before any domain code sees it. A body or id that breaks its Zod schema is a 400 too, a request that matches no route is a 404 with code `not-found`, and anything else is a 500 with a generic body and the cause in the log. Every other 4xx that Fastify raises itself (malformed JSON, a body that is too large, an unsupported media type) keeps its own status under the one code `bad-request`, so a client branches on the status, not on a code per cause. Every error body is `{ code, message, issues? }`, with `code` a kebab-case value of a closed enum. Start-up errors, which stop the service before it serves a request and never reach the handler: `InvalidOverlayError`, `InvalidSkillGraphError`, `InvalidGoalTemplatesError`.
 
 ## 8. Ordering
 
@@ -211,7 +211,7 @@ interface LearningPath {
 }
 ```
 
-API: `POST /skill-profiles/:id/learning-path` takes the body of the gap analysis, `{ targets, excludedSkillIds }`, and answers 200 with the `LearningPath` of the stored profile. It is a `PathVersion` (section 9) without the version number, because nothing stores a path yet. It is computed per request and stores nothing. An unknown profile is a 404; a bad id or body is a 400.
+API: `POST /skill-profiles/:id/learning-path` takes the body of the gap analysis, `{ targets, excludedSkillIds }`, and answers 200 with the `LearningPath` of the stored profile. It is a `PathVersion` (section 9) without the version number. It is computed per request and stores nothing: it is the preview, and `POST /skill-profiles/:id/path-versions` (section 9) is the route that stores a version. An unknown profile is a 404; a bad id or body is a 400.
 
 **Baseline brief.** Each step carries a brief of three sentences, written from the step and the graph alone (`writeBaselineBrief`). Skills are named as in skills.json. A list of names reads `A`, `A and B` or `A, B and C`, in `requiredBy` order.
 
@@ -248,18 +248,38 @@ interface PathDiff {
   readonly completed: readonly PathStep[];
   readonly changed: readonly { readonly skillId: SkillId; readonly before: StepTerms; readonly after: StepTerms }[];
   readonly moved: readonly { readonly skillId: SkillId; readonly fromPosition: number; readonly toPosition: number }[];
-  readonly remainingHoursBefore: number; // totalHours of the old version
+  readonly remainingHoursBefore: number; // hours of the old version's open steps, as it stands at replan time
   readonly remainingHoursAfter: number; // totalHours of the new version
-  readonly nextStepBefore: SkillId | null;
-  readonly nextStepAfter: SkillId | null;
+  readonly nextStepBefore: SkillId | null; // the old version's first open step, as it stands at replan time
+  readonly nextStepAfter: SkillId | null; // the first step of the new version
+}
+type StepState = 'open' | 'done';
+interface TrackedStep extends PathStep { readonly state: StepState }
+interface PathProgress extends PathVersion {
+  readonly steps: readonly TrackedStep[];
+  readonly nextStep: SkillId | null; // the first open step
+  readonly remainingHours: number; // the hours of the open steps
 }
 ```
 
-- **Done.** Marking a step done sets the skill's profile level to `max(current, toLevel)`. Setting a lower level by hand also works and shrinks the step (`fromLevel` rises, hours drop).
-- **Replan.** A change to the profile, targets or exclusions recomputes gap and order from scratch and compares with the previous version. A finished skill is known at its target level, so it does not come back, unless a later goal edit raises its target above that level; that creates a new, smaller step. Removed skills leave the new version; their history stays on the old one. New skills slot in by section 8.
-- **No change, no version.** If steps (every field) and warnings are identical, no new version is stored. The path is an ordered queue, not a calendar, so a missed day changes nothing.
-- A previous step missing from the new version is `completed` if the profile level reached its old `toLevel`. Otherwise it is `removed`: reason `excluded` if its skill is in `excludedSkillIds`, else `not-in-goal` (target deleted, or an implied step nothing requires any more).
+- **Step states.** A state is derived from the profile and never stored: a step is `done` when the profile level of its skill is at least the step's `toLevel`, otherwise `open`. The next step is the first open step, `null` when none is open; `remainingHours` adds up the open steps. `trackProgress` computes all three from a version and a profile.
+- **Done.** Marking a step done sets the skill's profile level to `max(current, toLevel)` and keeps the years of experience; a skill the profile did not hold starts at 0 years. Marking it again changes nothing. A skill that is not a step of the version throws `PathStepNotFoundError`. It does not replan and stores no version: the stored hours stay as planned, and a discount that the finished skill gives its siblings shows at the next replan. Setting a lower level by hand also works and shrinks the step (`fromLevel` rises, hours drop).
+- **Replan.** Posting the goal (targets and exclusions) again is what replans: gap and order are recomputed from the stored profile, from scratch, and compared with the latest version. A finished skill is known at its target level, so it does not come back, unless a later goal edit raises its target above that level; that creates a new, smaller step. Removed skills leave the new version; their history stays on the old one. New skills slot in by section 8.
+- **No change, no version.** If steps (every field) and warnings are identical, no new version is stored, and the diff is empty. The path is an ordered queue, not a calendar, so a missed day changes nothing.
+- A previous step missing from the new version is `completed` if its state is `done`, that is, the profile level reached its old `toLevel`; it is `completed` even if the goal now excludes it, because the work was done. Otherwise it is `removed`: reason `excluded` if its skill is in `excludedSkillIds`, else `not-in-goal` (target deleted, or an implied step nothing requires any more).
 - `moved` lists skills in both versions whose rank among the shared steps differs. Added, removed and completed steps are left out of the rank. Positions are the 1-based positions in the full versions, for display only: a skill can move later in rank while its position number falls, as when steps ahead of it complete.
+- **Before values.** `remainingHoursBefore` and `nextStepBefore` describe the old version as it stands when the replan runs: its open steps, with the hours it was planned with. They are not the version as first planned, so two steps done since then are already out of both.
+- **List order.** `added`, `changed` and `moved` follow the new version; `removed` and `completed` follow the old one.
+- **Storage.** A version is an immutable snapshot, written once and read whole, so it is stored as JSON in `path_versions` (steps and warnings), keyed by profile and version number, with no state. A read parses the JSON with the schema, and a row that does not match it is never served.
+
+API, all on a stored profile: an unknown profile is a 404 and a bad id, number or body is a 400.
+
+| Route                                                | Answer                                                                                                                                                                                  |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /skill-profiles/:id/path-versions`             | Body `{ targets, excludedSkillIds }`. Answers `{ path: PathProgress, diff: PathDiff \| null }`: 201 when it stores a version, 200 when nothing changed. `diff` is null for version 1. |
+| `GET /skill-profiles/:id/path-versions/:version`     | One stored `PathVersion` as it was planned. A number the profile never stored is a 404 (`path-version-not-found`).                                                                      |
+| `GET /skill-profiles/:id/progress`                   | The latest version as a `PathProgress`. A profile with no version yet is a 404 (`path-version-not-found`).                                                                              |
+| `POST /skill-profiles/:id/progress/steps/:skillId/done` | Marks the step done and answers the `PathProgress`. A skill that is not a step of the latest version is a 404 (`path-step-not-found`).                                               |
 
 ## 10. Worked examples
 
@@ -284,7 +304,7 @@ Warnings: `family-not-known` (PostgreSQL, parent SQL 92 at level 0), `large-plan
 
 ### Example 2: two steps done, replan
 
-She marks AI and OpenAI API done: profile AI 1, OpenAI API 2. The new gap has 8 steps and 266 h. Two things change besides the finished steps:
+She marks AI and OpenAI API done: profile AI 1, OpenAI API 2. Version 1 is not touched. She then posts the same goal again, and the new gap has 8 steps and 266 h: version 2. Two things change besides the finished steps:
 
 - AI Engineering drops from 24 h to 20 h. Its sibling OpenAI API is now level 2, so 24 × 0.85 = 20.4, rounded to 20.
 - LangChain and AI Engineering swap. In example 1 they tied at 24 h and LangChain won on the lower id; at 20 h AI Engineering now comes first.
@@ -294,9 +314,11 @@ The diff, with steps shortened to skill ids:
 ```text
 added: []   removed: []   completed: [1336, 558]
 changed: [{ skillId: 1574, before: 0 to 2 at 24 h, after: 0 to 2 at 20 h }]
-moved: [{ 612: position 7 to 6 }, { 1574: position 8 to 5 }]
-remainingHoursBefore: 302   remainingHoursAfter: 266   nextStepBefore: 1336   nextStepAfter: 75
+moved: [{ 1574: position 8 to 5 }, { 612: position 7 to 6 }]
+remainingHoursBefore: 270   remainingHoursAfter: 266   nextStepBefore: 75   nextStepAfter: 75
 ```
+
+`remainingHoursBefore` is 270, not 302: version 1 as it stands has two steps done (302 − 8 − 24), so the diff shows what the replan itself changes, 4 h. Python is the next step both before and after, since AI and OpenAI API were ahead of it. `moved` follows the new version, so AI Engineering (position 5) comes before LangChain (6).
 
 New order: Python, Prompt Engineering, PostgreSQL, Docker, AI Engineering, LangChain, Claude Code, RAG. `large-plan` still fires (266).
 
@@ -307,4 +329,4 @@ Starting again from example 1, she removes Docker and Prompt Engineering and add
 - `excluded-prerequisite`: RAG requires Prompt Engineering at 2 and the profile has 0. The edge is ignored and RAG stays in the path. Removing Docker alone warns nothing: no kept skill requires it.
 - `large-plan` clears (246 is not over 250). `family-not-known` for PostgreSQL stays.
 - Python now goes first, then AI, then OpenAI API. With Prompt Engineering gone, AI unlocks nothing, and Python (unlocks AI Engineering) leads. OpenAI API unlocks LangChain and RAG, yet it still waits for AI: rule 1 of section 8 puts a step whose parent is unplaced behind every other ready step, so more unlocks cannot lift it ahead.
-- Diff: `added` Redis; `removed` Docker and Prompt Engineering, both `excluded`; `completed` none; `changed` none; `moved` Python (3 to 1), AI (1 to 2), OpenAI API (2 to 3); hours 302 to 246; next step AI to Python.
+- Diff, from version 1 with nothing done: `added` Redis; `removed` Prompt Engineering, then Docker (the old version's order), both `excluded`; `completed` none; `changed` none; `moved` Python (3 to 1), AI (1 to 2), OpenAI API (2 to 3); hours 302 to 246; next step AI to Python.

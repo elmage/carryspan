@@ -31,7 +31,7 @@ describe('migrateDatabase', () => {
 
     // Assert
     expect(tableNames(database)).toEqual(
-      expect.arrayContaining(['skill_profiles', 'skill_profile_skills']),
+      expect.arrayContaining(['skill_profiles', 'skill_profile_skills', 'path_versions']),
     );
   });
 
@@ -42,7 +42,7 @@ describe('migrateDatabase', () => {
     migrateDatabase(database.db);
 
     expect(tableNames(database)).toEqual(
-      expect.arrayContaining(['skill_profiles', 'skill_profile_skills']),
+      expect.arrayContaining(['skill_profiles', 'skill_profile_skills', 'path_versions']),
     );
   });
 });

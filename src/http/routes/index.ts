@@ -3,6 +3,8 @@ import { gapAnalysisRoutes } from './gap-analysis.ts';
 import { goalMappingRoutes } from './goal-mapping.ts';
 import { healthRoutes } from './health.ts';
 import { learningPathRoutes } from './learning-path.ts';
+import { pathVersionRoutes } from './path-versions.ts';
+import { progressRoutes } from './progress.ts';
 import { skillProfileRoutes } from './skill-profiles.ts';
 
 export async function registerRoutes(app: App, services: AppServices): Promise<void> {
@@ -11,4 +13,6 @@ export async function registerRoutes(app: App, services: AppServices): Promise<v
   await app.register(goalMappingRoutes(services));
   await app.register(gapAnalysisRoutes(services));
   await app.register(learningPathRoutes(services));
+  await app.register(pathVersionRoutes(services));
+  await app.register(progressRoutes(services));
 }

@@ -1,3 +1,4 @@
+import { createPathVersionRepository } from '../../src/db/path-version-repository.ts';
 import { createSkillProfileRepository } from '../../src/db/skill-profile-repository.ts';
 import { type App, type AppServices, type ServerOptions, buildApp } from '../../src/http/app.ts';
 import { loadGoalTemplates } from '../../src/load-goal-templates.ts';
@@ -19,6 +20,7 @@ export function createTestServices(): TestServices {
       skillGraph,
       goalTemplates: loadGoalTemplates(skillGraph),
       skillProfiles: createSkillProfileRepository(database.db),
+      pathVersions: createPathVersionRepository(database.db),
     },
     close: database.close,
   };

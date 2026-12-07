@@ -1,13 +1,23 @@
 import { asc, eq } from 'drizzle-orm';
 
+import type { Level } from '../domain/levels.ts';
 import type { SkillProfile, StoredSkillProfile } from '../domain/skill-profile.ts';
+import type { SkillId } from '../domain/skill.ts';
 import type { DrizzleDatabase } from './client.ts';
 import { skillProfileSkills, skillProfiles } from './schema.ts';
+
+// Years are what the user reports. A skill that joins the profile because a step was done has no
+// reported time yet, so its row starts at none.
+const NO_EXPERIENCE_YEARS = 0;
 
 export interface SkillProfileRepository {
   // The profile must already be validated against the graph: this layer stores what it is given.
   readonly create: (profile: SkillProfile) => StoredSkillProfile;
   readonly findById: (id: number) => StoredSkillProfile | undefined;
+  // Sets the level of one skill: a new row for a skill the profile did not know, at 0 years, or
+  // the new level on its row, keeping the years. The profile must exist and the skill must be in
+  // the graph; this layer stores what it is given.
+  readonly setSkillLevel: (profileId: number, skillId: SkillId, level: Level) => void;
 }
 
 // The read helpers run inside create's transaction and outside it, so they take either.
@@ -36,6 +46,17 @@ export function createSkillProfileRepository(db: DrizzleDatabase): SkillProfileR
         return { ...profile, skills: readSkills(transaction, id), id };
       }),
     findById: (id) => readProfile(db, id),
+    // Years are what the user reports, so a level change never touches them. The CHECK on level
+    // and the foreign key on the profile refuse what the domain should have caught.
+    setSkillLevel: (profileId, skillId, level) => {
+      db.insert(skillProfileSkills)
+        .values({ profileId, skillId, level, yearsOfExperience: NO_EXPERIENCE_YEARS })
+        .onConflictDoUpdate({
+          target: [skillProfileSkills.profileId, skillProfileSkills.skillId],
+          set: { level },
+        })
+        .run();
+    },
   };
 }
 

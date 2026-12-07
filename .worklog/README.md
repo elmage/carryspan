@@ -201,6 +201,18 @@ Copy the block below once per decision.
 - **Commits:**
 - **Looking back:**
 
+### D14. Progress as a state derived from the profile, with path versions stored as JSON snapshots
+
+- **When:** day 3
+- **Area:** domain
+- **Context:** The progress check has to tell when a step is done, what comes next and what changes when the goal changes. docs/domain.md section 9 had the version and diff types but not where a version lives or what triggers a replan, and example 2 needs two marks and one diff.
+- **Options considered:** Marking done: flip a derived state and replan only when the goal is posted again, or replan and store a version on every mark. The diff's before-values: the old version as it stands at replan time, or as first planned. Storage: one JSON snapshot per version, or normalized tables for steps, requirers and warnings.
+- **Choice:** A step is done when the profile level of its skill is at least its target level, and no progress is stored. Marking done sets the level to the larger of the current and target levels and keeps the years. Posting the goal replans and stores a new version, or answers 200 with an empty diff and stores nothing when the plan is identical. The before-values describe the old version as it stands at replan time (example 2: 270 to 266 h, next step 75 to 75). A version is stored once as JSON (steps and warnings), keyed by profile and version number, and parsed with the domain schema on read.
+- **Why:** The version list grows only when I post a goal, so a replan is one visible event and example 2 reads as written: two marks, one diff. Marking stays cheap, and the stored hours stay as planned until the next replan. The before-values show what the replan itself changes, and they match what the progress route showed just before it. A version is written once and read whole, and no query looks inside it, so JSON avoids four or five tables; the CHECKs and the parse on read guard its shape. Trade-offs: a discount a finished skill gives its siblings shows only at the next replan, and the stored steps cannot be queried one by one.
+- **Agent's role:** I had Claude plan the progress check. It put the two questions to me with a recommendation each, and I took both unchanged and approved the plan as written. Claude proposed the JSON storage and the four routes (201 when a version is stored, 200 when nothing changed) in that plan, and I approved them with it.
+- **Commits:**
+- **Looking back:**
+
 ## Anything else
 
 Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.

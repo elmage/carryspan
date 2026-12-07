@@ -2,6 +2,8 @@ import { hasZodFastifySchemaValidationErrors } from 'fastify-type-provider-zod';
 
 import {
   InvalidProfileError,
+  PathStepNotFoundError,
+  PathVersionNotFoundError,
   SkillProfileNotFoundError,
   UnknownSkillError,
 } from '../domain/errors.ts';
@@ -36,6 +38,14 @@ export function registerErrorHandler(app: App): void {
   });
 }
 
+// The typed errors that mean "that does not exist", each with the code a client branches on. A new
+// one is a new row here, not another branch below.
+const NOT_FOUND_ERRORS = [
+  { errorClass: SkillProfileNotFoundError, code: 'skill-profile-not-found' },
+  { errorClass: PathVersionNotFoundError, code: 'path-version-not-found' },
+  { errorClass: PathStepNotFoundError, code: 'path-step-not-found' },
+] as const;
+
 function toErrorResponse(error: unknown): ErrorResponse {
   if (hasZodFastifySchemaValidationErrors(error)) {
     // The context says which part of the request failed: body, params, querystring or headers.
@@ -60,11 +70,10 @@ function toErrorResponse(error: unknown): ErrorResponse {
       body: { code: 'invalid-profile', message: error.message, issues: [...error.issues] },
     };
   }
-  if (error instanceof SkillProfileNotFoundError) {
-    return {
-      statusCode: NOT_FOUND,
-      body: { code: 'skill-profile-not-found', message: error.message },
-    };
+  for (const { errorClass, code } of NOT_FOUND_ERRORS) {
+    if (error instanceof errorClass) {
+      return { statusCode: NOT_FOUND, body: { code, message: error.message } };
+    }
   }
   if (isClientError(error)) {
     // Fastify raised this itself (malformed JSON, a body that is too large, an unsupported media

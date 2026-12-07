@@ -5,6 +5,7 @@ import {
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 
+import type { PathVersionRepository } from '../db/path-version-repository.ts';
 import type { SkillProfileRepository } from '../db/skill-profile-repository.ts';
 import type { GoalTemplate } from '../domain/goal-templates-file.ts';
 import type { SkillGraph } from '../domain/skill-graph.ts';
@@ -19,6 +20,7 @@ export interface AppServices {
   readonly skillGraph: SkillGraph;
   readonly goalTemplates: readonly GoalTemplate[];
   readonly skillProfiles: SkillProfileRepository;
+  readonly pathVersions: PathVersionRepository;
 }
 
 export interface ServerOptions {

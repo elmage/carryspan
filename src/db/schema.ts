@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { check, integer, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
+import type { PathVersion } from '../domain/learning-path.ts';
 import { type Level, levelSchema } from '../domain/levels.ts';
 import {
   GOAL_TYPES,
@@ -56,5 +57,30 @@ export const skillProfileSkills = sqliteTable(
     check('skill_profile_skills_skill_id_is_positive', sql`${table.skillId} > 0`),
     check('skill_profile_skills_level_is_stored', sql`${table.level} in (${storedLevels})`),
     check('skill_profile_skills_years_not_negative', sql`${table.yearsOfExperience} >= 0`),
+  ],
+);
+
+// A stored path version is an immutable snapshot: written once, read whole, and no query looks
+// inside it, so the steps and the warnings are JSON text and not tables of their own. The domain
+// schemas parse them on every read, because a JSON column holds any JSON (docs/domain.md
+// section 9). What the CHECKs below can hold is the shape of the row and that both are lists.
+export const pathVersions = sqliteTable(
+  'path_versions',
+  {
+    profileId: integer('profile_id')
+      .notNull()
+      .references(() => skillProfiles.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull(),
+    totalHours: integer('total_hours').notNull(),
+    // $type narrows the TypeScript type only; the repository parses what it reads.
+    steps: text('steps', { mode: 'json' }).$type<PathVersion['steps']>().notNull(),
+    warnings: text('warnings', { mode: 'json' }).$type<PathVersion['warnings']>().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.profileId, table.version] }),
+    check('path_versions_version_is_positive', sql`${table.version} >= 1`),
+    check('path_versions_total_hours_not_negative', sql`${table.totalHours} >= 0`),
+    check('path_versions_steps_is_a_list', sql`json_type(${table.steps}) = 'array'`),
+    check('path_versions_warnings_is_a_list', sql`json_type(${table.warnings}) = 'array'`),
   ],
 );

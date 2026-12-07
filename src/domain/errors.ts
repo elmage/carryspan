@@ -57,6 +57,37 @@ export class SkillProfileNotFoundError extends Error {
   }
 }
 
+// The profile has no stored path version yet, or none with this number. Raised by the caller
+// that looks one up, like SkillProfileNotFoundError.
+export class PathVersionNotFoundError extends Error {
+  readonly profileId: number;
+  readonly version: number | undefined;
+
+  constructor(profileId: number, version?: number) {
+    super(
+      version === undefined
+        ? `Skill profile ${String(profileId)} has no path version yet`
+        : `Path version ${String(version)} of skill profile ${String(profileId)} not found`,
+    );
+    this.name = new.target.name;
+    this.profileId = profileId;
+    this.version = version;
+  }
+}
+
+// Only a step of the latest path version can be marked done (docs/domain.md section 9).
+export class PathStepNotFoundError extends Error {
+  readonly skillId: SkillId;
+  readonly version: number;
+
+  constructor(skillId: SkillId, version: number) {
+    super(`Skill ${String(skillId)} is not a step of path version ${String(version)}`);
+    this.name = new.target.name;
+    this.skillId = skillId;
+    this.version = version;
+  }
+}
+
 // A skill profile, or the targets and exclusions a gap analysis gets with it, breaks a rule
 // that only the whole list can show, such as a skill listed twice (docs/domain.md section 4).
 // Like UnknownSkillError it reaches callers at run time and the HTTP layer maps it.

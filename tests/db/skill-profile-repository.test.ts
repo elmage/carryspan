@@ -110,4 +110,65 @@ describe('createSkillProfileRepository', () => {
     expect(run).toThrow();
     expect(database.db.select().from(skillProfiles).all()).toEqual([]);
   });
+
+  describe('setSkillLevel', () => {
+    const REDIS = 19;
+
+    it('adds a row at 0 years for a skill the profile did not know, skills still ascending', () => {
+      // Arrange
+      const { repository } = setUp();
+      const { id } = repository.create(exampleProfile());
+
+      // Act
+      repository.setSkillLevel(id, REDIS, 3);
+
+      // Assert
+      expect(repository.findById(id)?.skills).toEqual([
+        { skillId: JAVASCRIPT, level: 2, yearsOfExperience: 0 },
+        { skillId: REDIS, level: 3, yearsOfExperience: 0 },
+        { skillId: PYTHON, level: 4, yearsOfExperience: 6.5 },
+      ]);
+    });
+
+    it('sets the level of a skill the profile knows and keeps its years', () => {
+      const { repository } = setUp();
+      const { id } = repository.create(exampleProfile());
+
+      repository.setSkillLevel(id, PYTHON, 3);
+
+      expect(repository.findById(id)?.skills).toContainEqual({
+        skillId: PYTHON,
+        level: 3,
+        yearsOfExperience: 6.5,
+      });
+    });
+
+    it('leaves the other profiles alone', () => {
+      const { repository } = setUp();
+      const first = repository.create(exampleProfile());
+      const second = repository.create(exampleProfile());
+
+      repository.setSkillLevel(second.id, JAVASCRIPT, 4);
+
+      expect(repository.findById(first.id)).toEqual(first);
+    });
+
+    it('refuses a level that is not stored, around the type system', () => {
+      const { repository } = setUp();
+      const { id } = repository.create(exampleProfile());
+      const notALevel = 0 as never;
+
+      expect(() => {
+        repository.setSkillLevel(id, REDIS, notALevel);
+      }).toThrow();
+    });
+
+    it('refuses a profile that does not exist', () => {
+      const { repository } = setUp();
+
+      expect(() => {
+        repository.setSkillLevel(UNUSED_ID, REDIS, 2);
+      }).toThrow();
+    });
+  });
 });

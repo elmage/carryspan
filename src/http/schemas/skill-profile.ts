@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { skillProfileSchema } from '../../domain/skill-profile.ts';
+import { wholeNumberParamSchema } from './whole-number-param.ts';
 
 // The persona of docs/domain.md section 10, so "Try it out" in Swagger starts from a body the
 // API accepts. A test posts it, so it cannot go stale.
@@ -30,15 +31,4 @@ export const createSkillProfileBodySchema = skillProfileSchema.meta({
 
 export const skillProfileResponseSchema = skillProfileSchema.extend({ id: z.int().positive() });
 
-// Digits only, no leading zero. Number() alone also reads 1e3, 0x10, 007 and " 5" as ids, which
-// would give one profile several URLs.
-const POSITIVE_WHOLE_NUMBER = /^[1-9]\d*$/;
-
-export const skillProfileParamsSchema = z.object({
-  id: z
-    .string()
-    .regex(POSITIVE_WHOLE_NUMBER, 'must be a positive whole number written in digits')
-    .transform((digits) => Number(digits))
-    // A long run of digits passes the pattern but is not a safe integer; int() refuses it.
-    .pipe(z.int().positive()),
-});
+export const skillProfileParamsSchema = z.object({ id: wholeNumberParamSchema });

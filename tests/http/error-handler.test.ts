@@ -4,6 +4,8 @@ import { z } from 'zod';
 
 import {
   InvalidProfileError,
+  PathStepNotFoundError,
+  PathVersionNotFoundError,
   SkillProfileNotFoundError,
   UnknownSkillError,
 } from '../../src/domain/errors.ts';
@@ -15,6 +17,7 @@ import { errorResponseSchema } from '../../src/http/schemas/error.ts';
 const UNKNOWN_SKILL_ID = 999;
 const PYTHON = 75;
 const MISSING_PROFILE_ID = 7;
+const MISSING_VERSION = 3;
 // A made-up marker that must reach the log and must never reach a response.
 const LEAK_CANARY = 'leak-canary-7c1e';
 
@@ -31,6 +34,15 @@ async function buildAppWithThrowingRoutes(logger?: FastifyServerOptions['logger'
   });
   app.get('/missing-profile', () => {
     throw new SkillProfileNotFoundError(MISSING_PROFILE_ID);
+  });
+  app.get('/missing-path-version', () => {
+    throw new PathVersionNotFoundError(MISSING_PROFILE_ID, MISSING_VERSION);
+  });
+  app.get('/no-path-version-yet', () => {
+    throw new PathVersionNotFoundError(MISSING_PROFILE_ID);
+  });
+  app.get('/missing-path-step', () => {
+    throw new PathStepNotFoundError(PYTHON, MISSING_VERSION);
   });
   app.get('/crash', () => {
     throw new Error(LEAK_CANARY);
@@ -87,6 +99,42 @@ describe('error handler', () => {
     expect(response.json<unknown>()).toEqual({
       code: 'skill-profile-not-found',
       message: 'Skill profile 7 not found',
+    });
+  });
+
+  it('answers a missing path version with 404', async () => {
+    const app = await build();
+
+    const response = await app.inject({ method: 'GET', url: '/missing-path-version' });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json<unknown>()).toEqual({
+      code: 'path-version-not-found',
+      message: 'Path version 3 of skill profile 7 not found',
+    });
+  });
+
+  it('answers a profile with no path version yet with the same 404 code', async () => {
+    const app = await build();
+
+    const response = await app.inject({ method: 'GET', url: '/no-path-version-yet' });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json<unknown>()).toEqual({
+      code: 'path-version-not-found',
+      message: 'Skill profile 7 has no path version yet',
+    });
+  });
+
+  it('answers a skill that is not a step of the version with 404', async () => {
+    const app = await build();
+
+    const response = await app.inject({ method: 'GET', url: '/missing-path-step' });
+
+    expect(response.statusCode).toBe(404);
+    expect(response.json<unknown>()).toEqual({
+      code: 'path-step-not-found',
+      message: 'Skill 75 is not a step of path version 3',
     });
   });
 

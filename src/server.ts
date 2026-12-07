@@ -1,6 +1,7 @@
 import { loadConfig } from './config.ts';
 import { openDatabase } from './db/client.ts';
 import { migrateDatabase } from './db/migrate.ts';
+import { createPathVersionRepository } from './db/path-version-repository.ts';
 import { createSkillProfileRepository } from './db/skill-profile-repository.ts';
 import { type App, buildApp } from './http/app.ts';
 import { DOCS_ROUTE_PREFIX } from './http/docs.ts';
@@ -33,7 +34,12 @@ async function main(): Promise<void> {
   const app = await buildApp({
     logger: { level: config.logLevel },
     webRoot: DEFAULT_WEB_ROOT,
-    services: { skillGraph, goalTemplates, skillProfiles: createSkillProfileRepository(db) },
+    services: {
+      skillGraph,
+      goalTemplates,
+      skillProfiles: createSkillProfileRepository(db),
+      pathVersions: createPathVersionRepository(db),
+    },
   });
   app.addHook('onClose', (_instance, done) => {
     closeDatabase();

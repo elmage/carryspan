@@ -3,36 +3,15 @@ import { describe, expect, it } from 'vitest';
 
 import { analyzeGap } from '../../src/domain/gap-analysis.ts';
 import { planLearningPath } from '../../src/domain/learning-path.ts';
-import { loadSkillGraph } from '../../src/load-skill-graph.ts';
+import {
+  PROPERTY_RUN_COUNT,
+  SKILL_GRAPH,
+  SKILL_IDS,
+  excludedSkillIdsArbitrary,
+  profileSkillsArbitrary,
+  targetsArbitrary,
+} from '../support/path-arbitraries.ts';
 import { findDuplicateSkillIds, findPrerequisiteViolations } from '../support/path-invariants.ts';
-
-// The real 100 skills and the real overlay, so a path is checked against the data it ships with.
-const SKILL_GRAPH = loadSkillGraph();
-const SKILL_IDS = SKILL_GRAPH.skills.map(({ id }) => id);
-const PROPERTY_RUN_COUNT = 300;
-// Bounds of the random inputs: wide enough to mix many skills, narrow enough that a goal often
-// leaves part of the 100 skills out.
-const MAXIMUM_PROFILE_SKILLS = 60;
-const MAXIMUM_TARGETS = 40;
-const MAXIMUM_EXCLUDED_SKILLS = 30;
-
-const skillIdArbitrary = fc.constantFrom(...SKILL_IDS);
-const levelArbitrary = fc.constantFrom(1, 2, 3, 4);
-const profileSkillsArbitrary = fc.uniqueArray(
-  fc.record({
-    skillId: skillIdArbitrary,
-    level: levelArbitrary,
-    yearsOfExperience: fc.constant(1),
-  }),
-  { selector: ({ skillId }) => skillId, maxLength: MAXIMUM_PROFILE_SKILLS },
-);
-const targetsArbitrary = fc.uniqueArray(
-  fc.record({ skillId: skillIdArbitrary, level: levelArbitrary }),
-  { selector: ({ skillId }) => skillId, maxLength: MAXIMUM_TARGETS },
-);
-const excludedSkillIdsArbitrary = fc.uniqueArray(skillIdArbitrary, {
-  maxLength: MAXIMUM_EXCLUDED_SKILLS,
-});
 
 describe('planLearningPath over the 100 skills', () => {
   it.each(SKILL_IDS)('plans skill %i alone from an empty profile, in order and once', (skillId) => {

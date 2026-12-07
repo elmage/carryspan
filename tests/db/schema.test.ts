@@ -148,3 +148,131 @@ describe('skill profile tables', () => {
     expect(countSkills()).toBe(0);
   });
 });
+
+// Raw SQL again: the rows go around the repository, which is what the constraints are for.
+describe('path version table', () => {
+  const opened: AppDatabase[] = [];
+  const PROFILE_ID = 1;
+
+  const setUp = () => {
+    const database = openMigratedDatabase();
+    opened.push(database);
+    const { db } = database;
+    db.run(
+      sql`insert into skill_profiles (goal_type, goal_text, daily_minutes) values ('role', 'Learn Rust', 60)`,
+    );
+    const insertVersion = ({
+      profileId = PROFILE_ID,
+      version = 1,
+      totalHours = 0,
+      steps = '[]',
+      warnings = '[]',
+    }: {
+      profileId?: number;
+      version?: number;
+      totalHours?: number;
+      steps?: string;
+      warnings?: string;
+    } = {}): void => {
+      db.run(
+        sql`insert into path_versions (profile_id, version, total_hours, steps, warnings) values (${profileId}, ${version}, ${totalHours}, ${steps}, ${warnings})`,
+      );
+    };
+    const countVersions = (): number =>
+      db.all<{ total: number }>(sql`select count(*) as total from path_versions`)[0]?.total ?? -1;
+    return { db, insertVersion, countVersions };
+  };
+
+  afterEach(() => {
+    for (const { close } of opened.splice(0)) close();
+  });
+
+  it.each([0, -1])('refuses the version number %i', (version) => {
+    const { insertVersion } = setUp();
+
+    expect(
+      sqliteMessageOf(() => {
+        insertVersion({ version });
+      }),
+    ).toMatch(/CHECK constraint failed: path_versions_version_is_positive/);
+  });
+
+  it('refuses negative total hours', () => {
+    const { insertVersion } = setUp();
+
+    expect(
+      sqliteMessageOf(() => {
+        insertVersion({ totalHours: -1 });
+      }),
+    ).toMatch(/CHECK constraint failed: path_versions_total_hours_not_negative/);
+  });
+
+  it.each([
+    ['an object', '{}'],
+    ['a number', '5'],
+    ['a string', '"steps"'],
+  ])('refuses steps that are %s, not a list', (_description, steps) => {
+    const { insertVersion } = setUp();
+
+    expect(
+      sqliteMessageOf(() => {
+        insertVersion({ steps });
+      }),
+    ).toMatch(/CHECK constraint failed: path_versions_steps_is_a_list/);
+  });
+
+  it.each([
+    ['an object', '{}'],
+    ['null', 'null'],
+  ])('refuses warnings that are %s, not a list', (_description, warnings) => {
+    const { insertVersion } = setUp();
+
+    expect(
+      sqliteMessageOf(() => {
+        insertVersion({ warnings });
+      }),
+    ).toMatch(/CHECK constraint failed: path_versions_warnings_is_a_list/);
+  });
+
+  it('refuses a version for a profile that does not exist', () => {
+    const { insertVersion } = setUp();
+
+    expect(
+      sqliteMessageOf(() => {
+        insertVersion({ profileId: MISSING_PROFILE_ID });
+      }),
+    ).toMatch(/FOREIGN KEY constraint failed/);
+  });
+
+  it('refuses the same version number twice for one profile', () => {
+    const { insertVersion } = setUp();
+    insertVersion();
+
+    expect(
+      sqliteMessageOf(() => {
+        insertVersion();
+      }),
+    ).toMatch(/UNIQUE constraint failed: path_versions\.profile_id, path_versions\.version/);
+  });
+
+  it('accepts the same version number for two profiles', () => {
+    const { db, insertVersion, countVersions } = setUp();
+    db.run(
+      sql`insert into skill_profiles (goal_type, goal_text, daily_minutes) values ('role', 'Learn Go', 30)`,
+    );
+    insertVersion({ profileId: PROFILE_ID });
+
+    insertVersion({ profileId: 2 });
+
+    expect(countVersions()).toBe(2);
+  });
+
+  it('deletes the versions together with their profile', () => {
+    const { db, insertVersion, countVersions } = setUp();
+    insertVersion();
+
+    db.run(sql`delete from skill_profiles where id = ${PROFILE_ID}`);
+
+    expect(countVersions()).toBe(0);
+  });
+});

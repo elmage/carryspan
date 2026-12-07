@@ -8,6 +8,7 @@ import {
   MINIMUM_DAILY_MINUTES,
   type SkillProfile,
   assertProfileMatchesGraph,
+  createLevelLookup,
   skillProfileSchema,
 } from '../../src/domain/skill-profile.ts';
 
@@ -168,6 +169,24 @@ function profileWithSkills(...skillIds: number[]): SkillProfile {
 function checkAgainstGraph(profile: SkillProfile): void {
   assertProfileMatchesGraph(profile, GRAPH);
 }
+
+describe('createLevelLookup', () => {
+  const profile: Pick<SkillProfile, 'skills'> = {
+    skills: [{ skillId: PYTHON, level: 3, yearsOfExperience: 2 }],
+  };
+
+  it('answers the level of a skill the profile holds', () => {
+    const levelOf = createLevelLookup(profile);
+
+    expect(levelOf(PYTHON)).toBe(3);
+  });
+
+  it('answers level 0 for a skill the profile has no row for', () => {
+    const levelOf = createLevelLookup(profile);
+
+    expect(levelOf(JAVASCRIPT)).toBe(0);
+  });
+});
 
 describe('assertProfileMatchesGraph', () => {
   it('accepts a profile whose skills are all in the graph and listed once', () => {

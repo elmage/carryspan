@@ -10,7 +10,7 @@ import {
   sortWarnings,
 } from './plan-warning.ts';
 import type { SkillGraph } from './skill-graph.ts';
-import type { SkillProfile } from './skill-profile.ts';
+import { type SkillProfile, createLevelLookup } from './skill-profile.ts';
 import { type Prerequisite, type SkillId, skillIdSchema, skillTargetShape } from './skill.ts';
 
 // What the goal asks for (docs/domain.md section 4). Skills the user adds are more targets;
@@ -98,12 +98,9 @@ function createContext(
   goal: GoalSkills,
   graph: SkillGraph,
 ): GapContext {
-  const profileLevels = new Map<SkillId, Level>(
-    profile.skills.map(({ skillId, level }) => [skillId, level]),
-  );
   return {
     graph,
-    levelOf: (skillId) => profileLevels.get(skillId) ?? NO_LEVEL,
+    levelOf: createLevelLookup(profile),
     excludedSkillIds: new Set(goal.excludedSkillIds),
   };
 }

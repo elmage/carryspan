@@ -23,6 +23,10 @@ const API_PATHS = [
   '/skill-profiles/{id}/gap-analysis',
   '/skill-profiles/{id}/goal-mapping',
   '/skill-profiles/{id}/learning-path',
+  '/skill-profiles/{id}/path-versions',
+  '/skill-profiles/{id}/path-versions/{version}',
+  '/skill-profiles/{id}/progress',
+  '/skill-profiles/{id}/progress/steps/{skillId}/done',
 ];
 const UI_CONTENT_SECURITY_POLICY =
   "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'";

@@ -1,7 +1,8 @@
 import { z } from 'zod';
 
 import { assertSkillIdsMatchGraph } from './assert-skill-ids-match-graph.ts';
-import { levelSchema } from './levels.ts';
+import type { LevelLookup } from './effort.ts';
+import { NO_LEVEL, levelSchema } from './levels.ts';
 import { skillIdSchema } from './skill.ts';
 import type { SkillGraph } from './skill-graph.ts';
 
@@ -35,6 +36,13 @@ export type SkillProfile = z.infer<typeof skillProfileSchema>;
 
 // A profile once it is stored: the id is the database's, never the client's.
 export type StoredSkillProfile = SkillProfile & { readonly id: number };
+
+// The level every calculation reads: 0 for a skill the profile has no row for (docs/domain.md
+// section 1).
+export function createLevelLookup(profile: Pick<SkillProfile, 'skills'>): LevelLookup {
+  const levels = new Map(profile.skills.map(({ skillId, level }) => [skillId, level]));
+  return (skillId) => levels.get(skillId) ?? NO_LEVEL;
+}
 
 export function assertProfileMatchesGraph(profile: SkillProfile, graph: SkillGraph): void {
   assertSkillIdsMatchGraph(
