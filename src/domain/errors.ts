@@ -1,15 +1,17 @@
 import type { SkillId } from './skill.ts';
 
 // The caller picks the error for a list of problems, so each data file and each kind of
-// request input fails with an error class of its own.
-export type IssuesErrorFactory = (issues: readonly string[]) => Error;
+// request input fails with an error class of its own. A caller that wraps a failure passes it as
+// options.cause, and the factory must forward the options to the error it builds, or the cause
+// is lost. A factory for an error that wraps nothing may ignore them.
+export type IssuesErrorFactory = (issues: readonly string[], options?: ErrorOptions) => Error;
 
 // An error that carries every problem found, so one run reports them all.
 class IssuesError extends Error {
   readonly issues: readonly string[];
 
-  constructor(heading: string, issues: readonly string[]) {
-    super(`${heading}: ${issues.join('; ')}`);
+  constructor(heading: string, issues: readonly string[], options?: ErrorOptions) {
+    super(`${heading}: ${issues.join('; ')}`, options);
     this.name = new.target.name;
     this.issues = issues;
   }
@@ -18,22 +20,22 @@ class IssuesError extends Error {
 // data/skills.json is malformed or its parent links are broken. Not an overlay error: a
 // duplicate skill id has nothing to do with the hand-written prerequisites.
 export class InvalidSkillGraphError extends IssuesError {
-  constructor(issues: readonly string[]) {
-    super('Invalid skill graph', issues);
+  constructor(issues: readonly string[], options?: ErrorOptions) {
+    super('Invalid skill graph', issues, options);
   }
 }
 
 // data/skill-overlay.json is malformed or breaks a rule of docs/domain.md section 3.
 export class InvalidOverlayError extends IssuesError {
-  constructor(issues: readonly string[]) {
-    super('Invalid skill overlay', issues);
+  constructor(issues: readonly string[], options?: ErrorOptions) {
+    super('Invalid skill overlay', issues, options);
   }
 }
 
 // data/goal-templates.json is malformed or breaks a rule of docs/domain.md section 6.
 export class InvalidGoalTemplatesError extends IssuesError {
-  constructor(issues: readonly string[]) {
-    super('Invalid goal templates', issues);
+  constructor(issues: readonly string[], options?: ErrorOptions) {
+    super('Invalid goal templates', issues, options);
   }
 }
 

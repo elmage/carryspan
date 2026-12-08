@@ -19,8 +19,11 @@ export const DEFAULT_SKILL_GRAPH_PATHS: SkillGraphPaths = {
 export function loadSkillGraph(paths: SkillGraphPaths = DEFAULT_SKILL_GRAPH_PATHS): SkillGraph {
   const skillsInput = readJsonFile(
     paths.skillsPath,
-    (issues) => new InvalidSkillGraphError(issues),
+    (issues, options) => new InvalidSkillGraphError(issues, options),
   );
-  const overlayInput = readJsonFile(paths.overlayPath, (issues) => new InvalidOverlayError(issues));
+  const overlayInput = readJsonFile(
+    paths.overlayPath,
+    (issues, options) => new InvalidOverlayError(issues, options),
+  );
   return buildSkillGraph(skillsInput, overlayInput);
 }

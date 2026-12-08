@@ -6,6 +6,7 @@ import { createPathVersionRepository } from '../../src/db/path-version-repositor
 import { createSkillProfileRepository } from '../../src/db/skill-profile-repository.ts';
 import { PathVersionConflictError } from '../../src/domain/errors.ts';
 import { type PathVersion, planLearningPath } from '../../src/domain/learning-path.ts';
+import { errorThrownBy } from '../support/error-thrown-by.ts';
 import { openMigratedDatabase } from '../support/open-migrated-database.ts';
 import {
   EXAMPLE_1_GOAL,
@@ -16,16 +17,6 @@ import {
 
 const UNUSED_PROFILE_ID = 4_242;
 const UNUSED_VERSION = 99;
-
-// What run throws, so a test can check more than its class and message; undefined if it returns.
-function thrownBy(run: () => void): unknown {
-  try {
-    run();
-  } catch (error) {
-    return error;
-  }
-  return undefined;
-}
 
 const PERSONA_PROFILE = {
   skills: PERSONA_SKILLS,
@@ -130,7 +121,7 @@ describe('createPathVersionRepository', () => {
 
     expect(run).toThrow(PathVersionConflictError);
     expect(run).toThrow(`Path version 1 of skill profile ${String(profileId)} is already stored`);
-    expect(thrownBy(run)).toHaveProperty('cause.code', 'SQLITE_CONSTRAINT_PRIMARYKEY');
+    expect(errorThrownBy(run)).toHaveProperty('cause.code', 'SQLITE_CONSTRAINT_PRIMARYKEY');
     expect(repository.findByNumber(profileId, 1)).toEqual(VERSION_1);
   });
 
@@ -143,7 +134,7 @@ describe('createPathVersionRepository', () => {
       repository.create(UNUSED_PROFILE_ID, VERSION_1);
     };
 
-    expect(thrownBy(run)).toHaveProperty('code', 'SQLITE_CONSTRAINT_FOREIGNKEY');
+    expect(errorThrownBy(run)).toHaveProperty('code', 'SQLITE_CONSTRAINT_FOREIGNKEY');
     expect(run).not.toThrow(PathVersionConflictError);
   });
 

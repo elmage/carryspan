@@ -14,7 +14,7 @@ function readText(path: string, createError: IssuesErrorFactory): string {
   try {
     return readFileSync(path, 'utf8');
   } catch (error: unknown) {
-    throw createError([`cannot read ${path}: ${describeError(error)}`]);
+    throw createError([`cannot read ${path}: ${describeError(error)}`], { cause: error });
   }
 }
 
@@ -22,7 +22,7 @@ function parseJson(path: string, text: string, createError: IssuesErrorFactory):
   try {
     return JSON.parse(text) as unknown;
   } catch (error: unknown) {
-    throw createError([`${path} is not valid JSON: ${describeError(error)}`]);
+    throw createError([`${path} is not valid JSON: ${describeError(error)}`], { cause: error });
   }
 }
 

@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { InvalidGoalTemplatesError } from '../src/domain/errors.ts';
 import { buildSkillGraph } from '../src/domain/skill-graph.ts';
 import { DEFAULT_GOAL_TEMPLATES_PATH, loadGoalTemplates } from '../src/load-goal-templates.ts';
+import { errorThrownBy } from './support/error-thrown-by.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
 const SKILL_GRAPH = buildSkillGraph(
@@ -23,17 +24,6 @@ const TEMPLATE = {
   keywords: ['sql'],
   targets: [{ skillId: 92, level: 3 }],
 };
-
-// Runs the call once and hands back what it threw, so the class and the issues are asserted
-// on one error instead of calling the loader again for each assertion.
-function errorThrownBy(run: () => unknown): unknown {
-  try {
-    run();
-  } catch (error: unknown) {
-    return error;
-  }
-  throw new Error('expected the call to throw');
-}
 
 describe('loadGoalTemplates', () => {
   let directory: string;
@@ -67,6 +57,7 @@ describe('loadGoalTemplates', () => {
     expect(error).toHaveProperty('issues', [
       expect.stringContaining(`cannot read ${templatesPath}`),
     ]);
+    expect(error).toHaveProperty('cause.code', 'ENOENT');
   });
 
   it('fails with InvalidGoalTemplatesError, naming the path, when the file is not JSON', () => {

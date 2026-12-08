@@ -15,6 +15,9 @@ export function loadGoalTemplates(
   skillGraph: SkillGraph,
   path: string = DEFAULT_GOAL_TEMPLATES_PATH,
 ): readonly GoalTemplate[] {
-  const input = readJsonFile(path, (issues) => new InvalidGoalTemplatesError(issues));
+  const input = readJsonFile(
+    path,
+    (issues, options) => new InvalidGoalTemplatesError(issues, options),
+  );
   return parseGoalTemplatesFile(input, new Set(skillGraph.skills.map(({ id }) => id)));
 }

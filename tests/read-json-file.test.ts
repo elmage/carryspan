@@ -4,11 +4,13 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { readJsonFile } from '../src/read-json-file.ts';
+import { errorThrownBy } from './support/error-thrown-by.ts';
 
 // The error class of one data file: the reader must throw what the factory builds.
 class FileProblemError extends Error {}
 
-const createError = (issues: readonly string[]): Error => new FileProblemError(issues.join('; '));
+const createError = (issues: readonly string[], options?: ErrorOptions): Error =>
+  new FileProblemError(issues.join('; '), options);
 
 describe('readJsonFile', () => {
   let directory: string;
@@ -30,17 +32,19 @@ describe('readJsonFile', () => {
   });
 
   it('throws the error of the factory, naming the path, when the file cannot be read', () => {
-    const run = (): unknown => readJsonFile(path, createError);
+    const error = errorThrownBy(() => readJsonFile(path, createError));
 
-    expect(run).toThrow(FileProblemError);
-    expect(run).toThrow(`cannot read ${path}`);
+    expect(error).toBeInstanceOf(FileProblemError);
+    expect(error).toHaveProperty('message', expect.stringContaining(`cannot read ${path}`));
+    expect(error).toHaveProperty('cause.code', 'ENOENT');
   });
 
   it('throws the error of the factory, naming the path, when the file is not JSON', () => {
     writeFileSync(path, '{ not json');
-    const run = (): unknown => readJsonFile(path, createError);
+    const error = errorThrownBy(() => readJsonFile(path, createError));
 
-    expect(run).toThrow(FileProblemError);
-    expect(run).toThrow(`${path} is not valid JSON`);
+    expect(error).toBeInstanceOf(FileProblemError);
+    expect(error).toHaveProperty('message', expect.stringContaining(`${path} is not valid JSON`));
+    expect(error).toHaveProperty('cause.name', 'SyntaxError');
   });
 });

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { InvalidOverlayError, InvalidSkillGraphError } from '../src/domain/errors.ts';
 import { DEFAULT_SKILL_GRAPH_PATHS, loadSkillGraph } from '../src/load-skill-graph.ts';
+import { errorThrownBy } from './support/error-thrown-by.ts';
 
 const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
 const SKILLS = [
@@ -19,17 +20,6 @@ const OVERLAY = {
   prerequisites: [{ skillId: 88, requires: [{ skillId: 13, minimumLevel: 2 }] }],
 };
 const EMPTY_OVERLAY = { version: 1, prerequisites: [] };
-
-// Runs the call once and hands back what it threw, so the class and the issues are asserted
-// on one error instead of calling the loader again for each assertion.
-function errorThrownBy(run: () => unknown): unknown {
-  try {
-    run();
-  } catch (error: unknown) {
-    return error;
-  }
-  throw new Error('expected the call to throw');
-}
 
 describe('loadSkillGraph', () => {
   let directory: string;
@@ -79,6 +69,7 @@ describe('loadSkillGraph', () => {
     expect(error).toMatchObject({
       issues: [expect.stringContaining(`cannot read ${skillsPath}`)],
     });
+    expect(error).toHaveProperty('cause.code', 'ENOENT');
   });
 
   it('names the overlay file when it cannot be read', () => {
@@ -90,6 +81,7 @@ describe('loadSkillGraph', () => {
     expect(error).toMatchObject({
       issues: [expect.stringContaining(`cannot read ${overlayPath}`)],
     });
+    expect(error).toHaveProperty('cause.code', 'ENOENT');
   });
 
   it('names the skills file when it is not valid JSON', () => {
