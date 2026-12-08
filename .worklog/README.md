@@ -36,7 +36,7 @@ Keep it short: a few lines per field is enough. Don't put your name or other per
 - **Choice:** Gap, ordering and progress are pure functions. Claude maps goals and personalizes plans behind one interface, with a deterministic fallback.
 - **Why:** All five capabilities work without the API, failures degrade to a labeled baseline instead of an error, and the domain is testable offline. Trade-off: two implementations of the planner interface.
 - **Agent's role:** I had Claude (in chat, during planning) research the brief and propose an architecture. It suggested a deterministic core with the LLM as an optional layer. I accepted it because the app keeps working when the API fails or there's no key. Claude Code implements it from day 1.
-- **Commits:** 49d4b97, 703f178, 83059a9, de86fb6, 5d600df, ffb03fb, 9c7257c
+- **Commits:** 49d4b97, 703f178, 83059a9, de86fb6, 5d600df, ffb03fb, 9c7257c, fdc12b1, 403ad87, d6e5843
 
 ### D3. HTTP API first, thin UI last
 
@@ -215,7 +215,7 @@ Keep it short: a few lines per field is enough. Don't put your name or other per
 - **Choice:** The adapter retries, not the SDK: 8 s per attempt, body included, and one retry at once, only after a dropped connection or a 5xx. A timeout, a 4xx and a bad reply are not retried. After 3 failures in a row the LLM is skipped for 60 s, in memory; a reply that arrived (refusal, malformed, unknown id) resets the count. Fallback answers gain `fallbackReason`, with one extra reason, `unavailable`, and `source: 'keywords'` is renamed `'fallback'`. One table holds the rules of every failure (docs/agent.md section 4). This replaces D17.
 - **Why:** The pause stops a dead API from costing every request the wait. Any user can make the model refuse, so counting a refusal would let one user switch the agent off for everyone. A timeout is not retried because an API that took 8 s once rarely answers faster, and a second wait would double the delay of the GET. `unavailable` keeps a 5xx or a dropped connection from being called a `timeout`. One table keeps the docs, the code and the tests from drifting apart. Trade-offs: the worst case is 16 s, when a 5xx comes late and the retry then hangs; the breaker has no single probe, so requests at the end of a pause may all go through; a 4xx counts toward the breaker, which is safe only because `toWellFormed` closes the one 400 a user could cause (a lone surrogate in the goal text), and whether it should stay is not settled.
 - **Agent's role:** Claude Code read src/agent and the failure-auditor definition and proposed the plan. My task said 8 s per call; it proposed 8 s per attempt and the extra reason, and I took both, and the breaker rule, as its recommended options and approved the plan. I overruled nothing. The failure-auditor, a Claude Code subagent, then found gaps that were fixed before the commit: the SDK's own connect timeout, a lone surrogate in the goal text that could trip the breaker for everyone, and a pause that a late failure could extend.
-- **Commits:**
+- **Commits:** d6e5843, 690740b
 - **Looking back:**
 
 ## Anything else
