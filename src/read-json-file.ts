@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 
-export type IssuesErrorFactory = (issues: readonly string[]) => Error;
+import type { IssuesErrorFactory } from './domain/errors.ts';
 
 // The file reading lives outside src/domain, which may not touch the file system. It is
 // synchronous on purpose: it runs once, before the server listens, and a bad file must stop

@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { assertSkillIdsMatchGraph } from './assert-skill-ids-match-graph.ts';
 import type { LevelLookup } from './effort.ts';
+import { InvalidProfileError } from './errors.ts';
 import { NO_LEVEL, levelSchema } from './levels.ts';
 import { skillIdSchema } from './skill.ts';
 import type { SkillGraph } from './skill-graph.ts';
@@ -48,5 +49,6 @@ export function assertProfileMatchesGraph(profile: SkillProfile, graph: SkillGra
   assertSkillIdsMatchGraph(
     [{ noun: 'skill', skillIds: profile.skills.map(({ skillId }) => skillId) }],
     graph,
+    (issues) => new InvalidProfileError(issues),
   );
 }

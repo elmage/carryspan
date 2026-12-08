@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import {
+  InvalidGoalError,
   InvalidProfileError,
   PathStepNotFoundError,
   PathVersionNotFoundError,
@@ -31,6 +32,9 @@ async function buildAppWithThrowingRoutes(logger?: FastifyServerOptions['logger'
   });
   app.get('/invalid-profile', () => {
     throw new InvalidProfileError([`skill ${String(PYTHON)} is listed more than once`]);
+  });
+  app.get('/invalid-goal', () => {
+    throw new InvalidGoalError([`target skill ${String(PYTHON)} is listed more than once`]);
   });
   app.get('/missing-profile', () => {
     throw new SkillProfileNotFoundError(MISSING_PROFILE_ID);
@@ -87,6 +91,19 @@ describe('error handler', () => {
       code: 'invalid-profile',
       message: 'Invalid skill profile: skill 75 is listed more than once',
       issues: ['skill 75 is listed more than once'],
+    });
+  });
+
+  it('answers an invalid goal with 400 and every issue', async () => {
+    const app = await build();
+
+    const response = await app.inject({ method: 'GET', url: '/invalid-goal' });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json<unknown>()).toEqual({
+      code: 'invalid-goal',
+      message: 'Invalid goal: target skill 75 is listed more than once',
+      issues: ['target skill 75 is listed more than once'],
     });
   });
 

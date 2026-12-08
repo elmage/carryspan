@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { assertSkillIdsMatchGraph } from './assert-skill-ids-match-graph.ts';
 import { LARGE_PLAN_HOURS, type LevelLookup, estimateHours, sumHours } from './effort.ts';
+import { InvalidGoalError } from './errors.ts';
 import { type Level, NO_LEVEL, levelOrNoneSchema, levelSchema } from './levels.ts';
 import {
   type PlanWarning,
@@ -90,6 +91,7 @@ function assertGoalMatchesGraph(goal: GoalSkills, graph: SkillGraph): void {
       { noun: 'excluded skill', skillIds: goal.excludedSkillIds },
     ],
     graph,
+    (issues) => new InvalidGoalError(issues),
   );
 }
 

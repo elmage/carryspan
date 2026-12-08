@@ -178,7 +178,7 @@ describe('learning path routes', () => {
       });
     });
 
-    it('answers 400 invalid-profile for a target listed twice', async () => {
+    it('answers 400 invalid-goal for a target listed twice', async () => {
       const app = await build();
       const id = await createProfile(app);
       const targets = [
@@ -190,7 +190,7 @@ describe('learning path routes', () => {
 
       expect(response.statusCode).toBe(400);
       expect(response.json<ErrorBody>()).toMatchObject({
-        code: 'invalid-profile',
+        code: 'invalid-goal',
         issues: [`target skill ${String(REDIS)} is listed more than once`],
       });
     });

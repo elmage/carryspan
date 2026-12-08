@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { InvalidProfileError, UnknownSkillError } from '../../src/domain/errors.ts';
+import { InvalidGoalError, UnknownSkillError } from '../../src/domain/errors.ts';
 import {
   type GapAnalysis,
   type GapStep,
@@ -450,7 +450,7 @@ describe('analyzeGap', () => {
       expect(run).toThrow(`Unknown skill id: ${String(UNKNOWN_SKILL_ID)}`);
     });
 
-    it('throws InvalidProfileError naming every repeated id, targets first, each list ascending', () => {
+    it('throws InvalidGoalError naming every repeated id, targets first, each list ascending', () => {
       const goal = goalOf(
         [
           [REDIS, 1],
@@ -463,9 +463,9 @@ describe('analyzeGap', () => {
 
       const run = () => analyze(profileOf([]), goal);
 
-      expect(run).toThrow(InvalidProfileError);
+      expect(run).toThrow(InvalidGoalError);
       expect(run).toThrow(
-        'Invalid skill profile: target skill 13 is listed more than once; ' +
+        'Invalid goal: target skill 13 is listed more than once; ' +
           'target skill 19 is listed more than once; excluded skill 1 is listed more than once',
       );
     });

@@ -185,7 +185,7 @@ describe('path version routes', () => {
       expect((await getPathVersion(app, id, 1)).statusCode).toBe(404);
     });
 
-    it('answers 400 invalid-profile for a target listed twice', async () => {
+    it('answers 400 invalid-goal for a target listed twice', async () => {
       const app = await build();
       const id = await createPersonaProfile(app);
       const targets = [
@@ -197,7 +197,7 @@ describe('path version routes', () => {
 
       expect(response.statusCode).toBe(400);
       expect(response.json<ErrorBody>()).toMatchObject({
-        code: 'invalid-profile',
+        code: 'invalid-goal',
         issues: [`target skill ${String(REDIS)} is listed more than once`],
       });
     });

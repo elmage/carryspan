@@ -8,6 +8,7 @@ export const ERROR_CODES = [
   'not-found',
   'unknown-skill',
   'invalid-profile',
+  'invalid-goal',
   'skill-profile-not-found',
   'path-version-not-found',
   'path-step-not-found',

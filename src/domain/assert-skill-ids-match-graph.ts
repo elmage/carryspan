@@ -1,4 +1,4 @@
-import { InvalidProfileError, UnknownSkillError } from './errors.ts';
+import { type IssuesErrorFactory, UnknownSkillError } from './errors.ts';
 import type { SkillGraph } from './skill-graph.ts';
 import type { SkillId } from './skill.ts';
 
@@ -10,8 +10,13 @@ export interface NamedSkillIds {
 
 // The first unknown id across the lists wins, in list order: the user fixes one id, not a
 // list of them. Repeated ids are all reported, per list and ascending, because each is one
-// mistake seen several times.
-export function assertSkillIdsMatchGraph(lists: readonly NamedSkillIds[], graph: SkillGraph): void {
+// mistake seen several times. The caller creates the error for repeats, because only it knows
+// whether the lists are a profile or a goal, and a client branches on that.
+export function assertSkillIdsMatchGraph(
+  lists: readonly NamedSkillIds[],
+  graph: SkillGraph,
+  createRepeatedIdsError: IssuesErrorFactory,
+): void {
   const unknownId = lists
     .flatMap(({ skillIds }) => skillIds)
     .find((skillId) => !graph.hasSkill(skillId));
@@ -20,7 +25,7 @@ export function assertSkillIdsMatchGraph(lists: readonly NamedSkillIds[], graph:
   const issues = lists.flatMap(({ noun, skillIds }) =>
     repeatedIds(skillIds).map((skillId) => `${noun} ${String(skillId)} is listed more than once`),
   );
-  if (issues.length > 0) throw new InvalidProfileError(issues);
+  if (issues.length > 0) throw createRepeatedIdsError(issues);
 }
 
 function repeatedIds(skillIds: readonly SkillId[]): SkillId[] {

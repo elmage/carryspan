@@ -1,5 +1,9 @@
 import type { SkillId } from './skill.ts';
 
+// The caller picks the error for a list of problems, so each data file and each kind of
+// request input fails with an error class of its own.
+export type IssuesErrorFactory = (issues: readonly string[]) => Error;
+
 // An error that carries every problem found, so one run reports them all.
 class IssuesError extends Error {
   readonly issues: readonly string[];
@@ -88,12 +92,21 @@ export class PathStepNotFoundError extends Error {
   }
 }
 
-// A skill profile, or the targets and exclusions a gap analysis gets with it, breaks a rule
-// that only the whole list can show, such as a skill listed twice (docs/domain.md section 4).
-// Like UnknownSkillError it reaches callers at run time and the HTTP layer maps it.
+// A skill profile breaks a rule that only the whole list can show, such as a skill listed twice
+// (docs/domain.md section 4). Like UnknownSkillError it reaches callers at run time and the
+// HTTP layer maps it.
 export class InvalidProfileError extends IssuesError {
   constructor(issues: readonly string[]) {
     super('Invalid skill profile', issues);
+  }
+}
+
+// A goal's targets or exclusions break a whole-list rule, such as a skill listed twice
+// (docs/domain.md section 7). Kept apart from InvalidProfileError: the request holds no profile,
+// so the client must fix a different input.
+export class InvalidGoalError extends IssuesError {
+  constructor(issues: readonly string[]) {
+    super('Invalid goal', issues);
   }
 }
 

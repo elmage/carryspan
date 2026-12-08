@@ -1,6 +1,7 @@
 import { hasZodFastifySchemaValidationErrors } from 'fastify-type-provider-zod';
 
 import {
+  InvalidGoalError,
   InvalidProfileError,
   PathStepNotFoundError,
   PathVersionNotFoundError,
@@ -38,6 +39,13 @@ export function registerErrorHandler(app: App): void {
   });
 }
 
+// Profile and goal get separate codes, so a client knows which input to fix. All of them carry
+// issues, and a new one is a new row here.
+const REPEATED_SKILL_ERRORS = [
+  { errorClass: InvalidProfileError, code: 'invalid-profile' },
+  { errorClass: InvalidGoalError, code: 'invalid-goal' },
+] as const;
+
 // The typed errors that mean "that does not exist", each with the code a client branches on. A new
 // one is a new row here, not another branch below.
 const NOT_FOUND_ERRORS = [
@@ -64,11 +72,13 @@ function toErrorResponse(error: unknown): ErrorResponse {
   if (error instanceof UnknownSkillError) {
     return { statusCode: BAD_REQUEST, body: { code: 'unknown-skill', message: error.message } };
   }
-  if (error instanceof InvalidProfileError) {
-    return {
-      statusCode: BAD_REQUEST,
-      body: { code: 'invalid-profile', message: error.message, issues: [...error.issues] },
-    };
+  for (const { errorClass, code } of REPEATED_SKILL_ERRORS) {
+    if (error instanceof errorClass) {
+      return {
+        statusCode: BAD_REQUEST,
+        body: { code, message: error.message, issues: [...error.issues] },
+      };
+    }
   }
   for (const { errorClass, code } of NOT_FOUND_ERRORS) {
     if (error instanceof errorClass) {
