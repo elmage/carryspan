@@ -27,6 +27,30 @@ export async function createPersonaProfile(
   return response.json<{ id: number }>().id;
 }
 
+export function getSkillProfile(app: App, profileId: number | string) {
+  return app.inject({ method: 'GET', url: `/skill-profiles/${String(profileId)}` });
+}
+
+export function getGoalMapping(app: App, profileId: number | string) {
+  return app.inject({ method: 'GET', url: `/skill-profiles/${String(profileId)}/goal-mapping` });
+}
+
+export function postGapAnalysis(app: App, profileId: number | string, payload: object) {
+  return app.inject({
+    method: 'POST',
+    url: `/skill-profiles/${String(profileId)}/gap-analysis`,
+    payload,
+  });
+}
+
+export function postLearningPath(app: App, profileId: number | string, payload: object) {
+  return app.inject({
+    method: 'POST',
+    url: `/skill-profiles/${String(profileId)}/learning-path`,
+    payload,
+  });
+}
+
 export function postReplan(app: App, profileId: number | string, payload: object) {
   return app.inject({
     method: 'POST',
