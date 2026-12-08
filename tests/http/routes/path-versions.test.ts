@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import type { PathVersion } from '../../../src/domain/learning-path.ts';
-import type { App } from '../../../src/http/app.ts';
+import type { App, AppServices } from '../../../src/http/app.ts';
 import { buildTestApp } from '../../support/build-test-app.ts';
 import type { ErrorBody } from '../../support/error-body.ts';
 import { type Spec, exampleBody } from '../../support/openapi-example.ts';
@@ -31,8 +31,8 @@ const REPLAN_PATH = '/skill-profiles/{id}/path-versions';
 describe('path version routes', () => {
   const apps: App[] = [];
 
-  const build = async (): Promise<App> => {
-    const app = await buildTestApp();
+  const build = async (replaceServices?: (services: AppServices) => AppServices): Promise<App> => {
+    const app = await buildTestApp({}, replaceServices);
     apps.push(app);
     return app;
   };
@@ -153,6 +153,27 @@ describe('path version routes', () => {
         nextStepBefore: AI,
         nextStepAfter: PYTHON,
       });
+    });
+
+    // A second server process reads the latest version before this one stores its own, so both
+    // plan the same number. Here every read of the latest version is that stale read; the real
+    // insert and primary key decide which request wins.
+    it('answers 409 path-version-conflict when another request stored the number first', async () => {
+      const app = await build((services) => ({
+        ...services,
+        pathVersions: { ...services.pathVersions, findLatest: () => undefined },
+      }));
+      const id = await createPersonaProfile(app);
+      expect((await postReplan(app, id, EXAMPLE_1_GOAL)).statusCode).toBe(201);
+
+      const response = await postReplan(app, id, EXAMPLE_3_GOAL);
+
+      expect(response.statusCode).toBe(409);
+      expect(response.json<ErrorBody>()).toEqual({
+        code: 'path-version-conflict',
+        message: `Path version 1 of skill profile ${String(id)} is already stored`,
+      });
+      expect((await getPathVersion(app, id, 1)).json<PathVersion>().totalHours).toBe(302);
     });
 
     it('answers 404 for a profile that was never stored', async () => {

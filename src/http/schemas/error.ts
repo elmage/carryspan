@@ -12,6 +12,7 @@ export const ERROR_CODES = [
   'skill-profile-not-found',
   'path-version-not-found',
   'path-step-not-found',
+  'path-version-conflict',
   'internal-error',
 ] as const;
 

@@ -79,6 +79,22 @@ export class PathVersionNotFoundError extends Error {
   }
 }
 
+// Another request stored this version number of the profile first (docs/domain.md section 9).
+export class PathVersionConflictError extends Error {
+  readonly profileId: number;
+  readonly version: number;
+
+  constructor(profileId: number, version: number, options?: ErrorOptions) {
+    super(
+      `Path version ${String(version)} of skill profile ${String(profileId)} is already stored`,
+      options,
+    );
+    this.name = new.target.name;
+    this.profileId = profileId;
+    this.version = version;
+  }
+}
+
 // Only a step of the latest path version can be marked done (docs/domain.md section 9).
 export class PathStepNotFoundError extends Error {
   readonly skillId: SkillId;

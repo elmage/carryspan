@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { AppDatabase } from '../../src/db/client.ts';
 import { createPathVersionRepository } from '../../src/db/path-version-repository.ts';
 import { createSkillProfileRepository } from '../../src/db/skill-profile-repository.ts';
+import { PathVersionConflictError } from '../../src/domain/errors.ts';
 import { type PathVersion, planLearningPath } from '../../src/domain/learning-path.ts';
 import { openMigratedDatabase } from '../support/open-migrated-database.ts';
 import {
@@ -15,6 +16,16 @@ import {
 
 const UNUSED_PROFILE_ID = 4_242;
 const UNUSED_VERSION = 99;
+
+// What run throws, so a test can check more than its class and message; undefined if it returns.
+function thrownBy(run: () => void): unknown {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}
 
 const PERSONA_PROFILE = {
   skills: PERSONA_SKILLS,
@@ -108,7 +119,7 @@ describe('createPathVersionRepository', () => {
     expect(repository.findLatest(second)).toEqual(VERSION_2);
   });
 
-  it('refuses a number the profile already has and keeps the first version', () => {
+  it('refuses a number the profile already has as a conflict and keeps the first version', () => {
     const { repository, createProfileId } = setUp();
     const profileId = createProfileId();
     repository.create(profileId, VERSION_1);
@@ -117,16 +128,23 @@ describe('createPathVersionRepository', () => {
       repository.create(profileId, { ...VERSION_2, version: 1 });
     };
 
-    expect(run).toThrow();
+    expect(run).toThrow(PathVersionConflictError);
+    expect(run).toThrow(`Path version 1 of skill profile ${String(profileId)} is already stored`);
+    expect(thrownBy(run)).toHaveProperty('cause.code', 'SQLITE_CONSTRAINT_PRIMARYKEY');
     expect(repository.findByNumber(profileId, 1)).toEqual(VERSION_1);
   });
 
-  it('refuses a version for a profile that does not exist', () => {
+  // A missing profile is a bug in the caller, which checks the profile first, so it must stay an
+  // unexpected error and never read as a race another request won.
+  it('refuses a version for a profile that does not exist, and not as a conflict', () => {
     const { repository } = setUp();
 
-    expect(() => {
+    const run = (): void => {
       repository.create(UNUSED_PROFILE_ID, VERSION_1);
-    }).toThrow();
+    };
+
+    expect(thrownBy(run)).toHaveProperty('code', 'SQLITE_CONSTRAINT_FOREIGNKEY');
+    expect(run).not.toThrow(PathVersionConflictError);
   });
 
   it('throws on a stored row that no longer matches the domain schema, and answers no garbage', () => {

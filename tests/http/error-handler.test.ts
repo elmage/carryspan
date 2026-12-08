@@ -6,6 +6,7 @@ import {
   InvalidGoalError,
   InvalidProfileError,
   PathStepNotFoundError,
+  PathVersionConflictError,
   PathVersionNotFoundError,
   SkillProfileNotFoundError,
   UnknownSkillError,
@@ -19,6 +20,8 @@ const UNKNOWN_SKILL_ID = 999;
 const PYTHON = 75;
 const MISSING_PROFILE_ID = 7;
 const MISSING_VERSION = 3;
+const RACED_PROFILE_ID = 9;
+const TAKEN_VERSION = 2;
 // A made-up marker that must reach the log and must never reach a response.
 const LEAK_CANARY = 'leak-canary-7c1e';
 
@@ -47,6 +50,9 @@ async function buildAppWithThrowingRoutes(logger?: FastifyServerOptions['logger'
   });
   app.get('/missing-path-step', () => {
     throw new PathStepNotFoundError(PYTHON, MISSING_VERSION);
+  });
+  app.get('/path-version-conflict', () => {
+    throw new PathVersionConflictError(RACED_PROFILE_ID, TAKEN_VERSION);
   });
   app.get('/crash', () => {
     throw new Error(LEAK_CANARY);
@@ -152,6 +158,18 @@ describe('error handler', () => {
     expect(response.json<unknown>()).toEqual({
       code: 'path-step-not-found',
       message: 'Skill 75 is not a step of path version 3',
+    });
+  });
+
+  it('answers a version number another request stored first with 409', async () => {
+    const app = await build();
+
+    const response = await app.inject({ method: 'GET', url: '/path-version-conflict' });
+
+    expect(response.statusCode).toBe(409);
+    expect(response.json<unknown>()).toEqual({
+      code: 'path-version-conflict',
+      message: 'Path version 2 of skill profile 9 is already stored',
     });
   });
 

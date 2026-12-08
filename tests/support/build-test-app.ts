@@ -26,10 +26,14 @@ export function createTestServices(): TestServices {
   };
 }
 
-// Closing the app closes its database too.
-export async function buildTestApp(options: Omit<ServerOptions, 'services'> = {}): Promise<App> {
+// Closing the app closes its database too. A test that needs one service to misbehave passes
+// replaceServices: it gets the real services and returns the ones the app runs on.
+export async function buildTestApp(
+  options: Omit<ServerOptions, 'services'> = {},
+  replaceServices: (services: AppServices) => AppServices = (services) => services,
+): Promise<App> {
   const { services, close } = createTestServices();
-  const app = await buildApp({ ...options, services });
+  const app = await buildApp({ ...options, services: replaceServices(services) });
   app.addHook('onClose', (_instance, done) => {
     close();
     done();

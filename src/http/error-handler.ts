@@ -4,6 +4,7 @@ import {
   InvalidGoalError,
   InvalidProfileError,
   PathStepNotFoundError,
+  PathVersionConflictError,
   PathVersionNotFoundError,
   SkillProfileNotFoundError,
   UnknownSkillError,
@@ -13,6 +14,7 @@ import type { ErrorResponseBody } from './schemas/error.ts';
 
 const BAD_REQUEST = 400;
 const NOT_FOUND = 404;
+const CONFLICT = 409;
 const INTERNAL_SERVER_ERROR = 500;
 
 interface ErrorResponse {
@@ -84,6 +86,12 @@ function toErrorResponse(error: unknown): ErrorResponse {
     if (error instanceof errorClass) {
       return { statusCode: NOT_FOUND, body: { code, message: error.message } };
     }
+  }
+  if (error instanceof PathVersionConflictError) {
+    return {
+      statusCode: CONFLICT,
+      body: { code: 'path-version-conflict', message: error.message },
+    };
   }
   if (isClientError(error)) {
     // Fastify raised this itself (malformed JSON, a body that is too large, an unsupported media

@@ -28,7 +28,8 @@ export function pathVersionRoutes({
     // list grows when the goal is posted, never behind the user's back. Reading the latest
     // version, planning and storing run in one synchronous handler on a synchronous driver, so
     // no other request of this process can store a version in between. A second process racing
-    // for the same number is refused by the primary key.
+    // for the same number is refused by the primary key and answered 409: posting the goal again
+    // replans on top of the version that won.
     app.post(
       '/skill-profiles/:id/path-versions',
       {
@@ -39,7 +40,8 @@ export function pathVersionRoutes({
             'the latest version: what was added, removed, moved or changed, and the hours and ' +
             'the next step before and after. Answers 201 and stores the plan as a new version; ' +
             'answers 200 and stores nothing when the plan reads the same as the latest version. ' +
-            'The first call stores version 1, with no diff.',
+            'The first call stores version 1, with no diff. Answers 409 when another request ' +
+            'stored the same version number first: post the goal again to replan on top of it.',
           tags: TAGS,
           params: skillProfileParamsSchema,
           body: goalSkillsBodySchema,
@@ -48,6 +50,7 @@ export function pathVersionRoutes({
             201: replanResponseSchema,
             400: errorResponseSchema,
             404: errorResponseSchema,
+            409: errorResponseSchema,
           },
         },
       },
