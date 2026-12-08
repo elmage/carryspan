@@ -23,6 +23,8 @@ export interface AppServices {
   // The LLM and its circuit breaker, one pair for the whole service. null when the agent is off
   // (no API key): goal mapping then uses the keyword matcher alone.
   readonly goalMappingAgent: GoalMappingAgent | null;
+  // True only when ALLOW_FAULTS=1. Off, the x-fault header is neither documented nor read.
+  readonly allowFaults: boolean;
   readonly skillProfiles: SkillProfileRepository;
   readonly pathVersions: PathVersionRepository;
 }

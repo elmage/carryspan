@@ -21,12 +21,14 @@ The UI (Svelte 5, Vite) is at `http://localhost:5173` in development. Vite proxi
 
 Settings come from environment variables, or from a `.env` file in the repo root (drizzle-kit reads the same file):
 
-| Variable    | Default        | Meaning                                                      |
-| ----------- | -------------- | ------------------------------------------------------------ |
-| `PORT`      | `3000`         | HTTP port                                                    |
-| `HOST`      | `127.0.0.1`    | Interface to bind                                            |
-| `DB_PATH`   | `carryspan.db` | SQLite file (`:memory:` for a throwaway database)            |
-| `LOG_LEVEL` | `info`         | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent` |
+| Variable            | Default        | Meaning                                                                                                                 |
+| ------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `PORT`              | `3000`         | HTTP port                                                                                                               |
+| `HOST`              | `127.0.0.1`    | Interface to bind                                                                                                       |
+| `DB_PATH`           | `carryspan.db` | SQLite file (`:memory:` for a throwaway database)                                                                       |
+| `LOG_LEVEL`         | `info`         | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`                                                            |
+| `ANTHROPIC_API_KEY` | empty          | Switches the Claude goal mapping on. Empty, the keyword matcher maps every goal                                         |
+| `ALLOW_FAULTS`      | `0`            | `1` lets the `x-fault` header simulate an agent failure; anything else ignores it. Demos only (docs/agent.md section 8) |
 
 ## Commands
 

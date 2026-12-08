@@ -10,7 +10,7 @@ Free-text goal in, goal template and suggested targets out. The deterministic ma
 
 ```ts
 interface LlmPort {
-  mapGoal(goalText: string): Promise<LlmResult>;
+  mapGoal(goalText: string, fault?: AgentFault): Promise<LlmResult>;
 }
 type LlmVerdict =
   | { readonly ok: true; readonly mapping: LlmGoalMapping }
@@ -33,6 +33,7 @@ interface LlmCall {
 ```
 
 - The adapter returns a failure instead of throwing. A port that does throw (a bug) is treated as a failure too (section 4).
+- `fault` is set only by the route, and only when fault injection is on (section 8). With it the adapter simulates that failure instead of calling the model. Without it the call is real.
 - `call` is always there: the adapter knows the model, the number of attempts and the latency even when no response came back (a timeout, a dropped connection). The request id, the token counts and the stop reason are null then. The latency covers every attempt; the request id is the last attempt's. A 200 whose body could not be read has no id either, although the server sent one: the SDK throws before the adapter sees the headers.
 - The model starts from a template and may adjust its targets to the goal text: add a skill the goal names, drop one it does not need, raise or lower a level. The user still accepts or edits the targets before they reach the gap analysis.
 
@@ -64,6 +65,7 @@ All values live in src/config.ts, never as literals in src/agent. The exceptions
 | Setting             | Value                                                | Why                                                                                            |
 | ------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `ANTHROPIC_API_KEY` | environment; empty or missing means the agent is off | The app must work without it.                                                                  |
+| `ALLOW_FAULTS`      | environment; `1`, trimmed, turns it on; default `0`  | Lets the `x-fault` header simulate a failure (section 8). Off, the header is ignored.          |
 | model               | `claude-haiku-5-5`                                   | A classification over 5 templates and 100 skills; Haiku is fast and cheap enough.              |
 | effort              | `low`                                                | No deep reasoning needed; Haiku 5.5 defaults to `medium`.                                      |
 | max tokens          | 2048                                                 | A reply is about 300 tokens. Haiku 5.5 thinks by default, and thinking counts against the cap. |
@@ -138,9 +140,9 @@ The breaker lives in memory, one per process, shared by every request.
 
 ## 5. The log line
 
-One line per call that reaches the LLM, written through the request logger, at `info` for a success and `warn` for a failure. Fields: `requestId`, `model`, `attempts`, `latencyMilliseconds`, `inputTokens`, `outputTokens`, `stopReason`, `outcome`. `outcome` is `success`, one of the failure codes above, or `unexpected`. Fields that are not known (no response came back) are null. An `unexpected` line, from a port that threw, has only `outcome` and `err`, because nothing is known about the call. The goal text, the prompt and the key never appear.
+One line per call that reaches the LLM, written through the request logger, at `info` for a success and `warn` for a failure. Fields: `requestId`, `model`, `attempts`, `latencyMilliseconds`, `inputTokens`, `outputTokens`, `stopReason`, `outcome`. `outcome` is `success`, one of the failure codes above, or `unexpected`. Fields that are not known (no response came back) are null. A request that asked for a simulated failure (section 8) adds `injectedFault`, the value of its `x-fault` header, to every line it writes, the `circuit-open` line included, so nobody reads a simulated failure as a real one. The field is absent from every other line. An `unexpected` line, from a port that threw, has only `outcome` and `err` (and `injectedFault` when the request asked for one), because nothing is known about the call. The goal text, the prompt and the key never appear.
 
-A request that the open breaker keeps from the LLM writes one `info` line with only `outcome: 'circuit-open'`: there was no call to describe.
+A request that the open breaker keeps from the LLM writes one `info` line with only `outcome: 'circuit-open'` (and `injectedFault` when the request asked for one): there was no call to describe.
 
 With the agent off, nothing is logged per request: the one line at start-up says whether the agent is on or off.
 
@@ -157,6 +159,29 @@ The agent's answer is built from the validated fields only: `templateId`, `ratio
 
 The route stores nothing and its status never depends on the LLM.
 
+The goal then leads to a path in two calls, as a client makes them: this route answers with targets, and `POST /skill-profiles/:id/learning-path` takes them in its body. The path is valid with the agent off and on, because the targets of either source go through the same checks and the same ordering (docs/domain.md).
+
+`/docs` shows three examples of the 200 response, by name: `The agent answered`, `No API key` and `The agent timed out`. A test parses each against the response schema. The two fallback examples must equal, apart from their reason, what the route really answers for the sample profile of `/docs`, and the agent example must pass the validator of section 2, so none of them can go stale.
+
 ## 7. Evals
 
 `src/agent/evals/goal-mapping-cases.ts` holds the eval cases: a goal text, the template the model should pick, and the skill ids it should keep. `pnpm eval` runs them against the real API and the human runs it (it needs a key). An offline test checks that every id in the cases exists in the data files and that the cases cover every template, a goal that fits none, and a goal that tries to give the model instructions.
+
+## 8. Fault injection
+
+A reviewer, or the demo, can make the agent fail on a running service without waiting for the API to fail. With `ALLOW_FAULTS=1`, the header `x-fault` on `GET /skill-profiles/:id/goal-mapping` asks the adapter to simulate one failure instead of calling the model.
+
+| `x-fault`       | What the adapter is given                                                  | Outcome (section 4) | `fallbackReason` | Counts toward the breaker |
+| --------------- | -------------------------------------------------------------------------- | ------------------- | ---------------- | ------------------------- |
+| `timeout`       | No response at all: the request hangs until the attempt's 8 s limit aborts it. | `timeout`           | `timeout`        | yes                       |
+| `slow`          | The headers at once, then a body that never arrives, until the same limit.     | `timeout`           | `timeout`        | yes                       |
+| `malformed`     | A complete reply whose text is not JSON.                                   | `invalid-reply`     | `malformed`      | no: it resets the count   |
+| `refusal`       | A reply with `stop_reason: refusal`.                                       | `refusal`           | `refusal`        | no: it resets the count   |
+| `unknown_skill` | A well-formed reply that names a skill id the graph does not have.         | `unknown-skill`     | `unknown_id`     | no: it resets the count   |
+
+- **It is a simulated `fetch`, not a shortcut.** The adapter builds a second SDK client over a `fetch` that answers the chosen failure and never touches the network (src/agent/simulated-fault-fetch.ts). The SDK, the per-attempt abort, `judgeMessage`, the validator, the retry policy and the call facts then run unchanged, so a fault exercises the code a real failure uses. The three faults that answer with a complete reply carry the request id `req_simulated_<fault>`; `timeout` and `slow` have none, so their line has `requestId: null`, as any timeout does (section 1). `timeout` and `slow` take the real 8 seconds, because the abort is the thing they exercise; neither is retried (section 3).
+- **Off means ignored.** Unless `ALLOW_FAULTS` is `1` (surrounding whitespace is trimmed, as for the key), the route does not read the header: any value, even a nonsense one, gets the same answer as no header, and `/docs` does not mention it. With faults on, `/docs` shows an `x-fault` field, and a value outside the five above is a 400 `invalid-request`.
+- **A fault needs the agent.** With no API key, a faulted request answers `no_key` like every request without a key: there is no agent to fail. With the breaker open it answers `circuit_open`, and no call is simulated.
+- **The breaker is the real one.** It is shared, so three `x-fault: timeout` requests in a row pause the agent for 60 seconds for every request, and the next request without a header gets `circuit_open`. That is how to demonstrate the breaker. The other three faults reset the count (section 4), and the reset is real too: with faults on, a `refusal`, `malformed` or `unknown_skill` request wipes out the count of real failures, and once a pause has ended it closes the breaker without a real probe. The `circuit_open` line of a request without the header has no `injectedFault`, because that request asked for no fault; the earlier `warn` lines, which have it, say why the agent is paused.
+- **A simulated failure never passes for a real one.** Every log line of a faulted request carries `injectedFault` (section 5), and the service writes one `warn` line at start-up when faults are on.
+- **Never switch it on where users are.** The header lets any caller pause the agent for everyone, which is why it is off by default and has no other way in. The tests have their own double of the network, tests/support/fault-fetch.ts, which fails the real adapter at the HTTP level (section 4); this section is the switch for the running service.

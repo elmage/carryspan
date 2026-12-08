@@ -20,6 +20,7 @@ describe('loadConfig', () => {
       dbPath: DEFAULT_DB_PATH,
       logLevel: 'info',
       agent: null,
+      allowFaults: false,
     });
   });
 
@@ -43,6 +44,48 @@ describe('loadConfig', () => {
 
   it('names the offending variable in the error message', () => {
     expect(() => loadConfig({ PORT: 'abc' })).toThrow(/PORT/);
+  });
+
+  describe('fault injection switch', () => {
+    it('turns fault injection on when ALLOW_FAULTS is 1', () => {
+      expect(loadConfig({ ALLOW_FAULTS: '1' }).allowFaults).toBe(true);
+    });
+
+    it('trims the value, because a pasted flag easily carries a newline', () => {
+      expect(loadConfig({ ALLOW_FAULTS: ' 1\n' }).allowFaults).toBe(true);
+    });
+
+    // Only the exact value 1 switches faults on: "true" or "yes" must not.
+    it.each([
+      ['missing', {}],
+      ['0', { ALLOW_FAULTS: '0' }],
+      ['empty', { ALLOW_FAULTS: '' }],
+      ['true', { ALLOW_FAULTS: 'true' }],
+      ['2', { ALLOW_FAULTS: '2' }],
+    ])('leaves fault injection off when ALLOW_FAULTS is %s', (_description, env) => {
+      expect(loadConfig(env).allowFaults).toBe(false);
+    });
+
+    it('is on without an API key, and the agent stays off', () => {
+      const config = loadConfig({ ALLOW_FAULTS: '1' });
+
+      expect(config.allowFaults).toBe(true);
+      expect(config.agent).toBeNull();
+    });
+
+    it('is on with an API key, and the agent is on too', () => {
+      const config = loadConfig({ ALLOW_FAULTS: '1', ANTHROPIC_API_KEY: 'not-a-real-key' });
+
+      expect(config.allowFaults).toBe(true);
+      expect(config.agent).not.toBeNull();
+    });
+
+    it('is off with an API key and no ALLOW_FAULTS', () => {
+      const config = loadConfig({ ANTHROPIC_API_KEY: 'not-a-real-key' });
+
+      expect(config.allowFaults).toBe(false);
+      expect(config.agent).not.toBeNull();
+    });
   });
 
   describe('agent settings', () => {

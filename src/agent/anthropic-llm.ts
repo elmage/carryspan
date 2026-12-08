@@ -8,12 +8,14 @@ import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import type { Message } from '@anthropic-ai/sdk/resources/messages';
 
 import type { AgentSettings } from '../config.ts';
+import type { AgentFault } from '../domain/agent-faults.ts';
 import type { GoalTemplate } from '../domain/goal-templates-file.ts';
 import type { SkillGraph } from '../domain/skill-graph.ts';
 import { FAILURE_POLICY } from './failure-policy.ts';
 import { goalMappingReplySchema, validateGoalMappingReply } from './goal-mapping-reply.ts';
 import { type GoalMappingPrompt, buildGoalMappingPrompt } from './goal-mapping-prompt.ts';
 import type { LlmCall, LlmFailure, LlmPort, LlmResult, LlmVerdict } from './llm-port.ts';
+import { createSimulatedFaultFetch } from './simulated-fault-fetch.ts';
 
 export interface AnthropicLlmOptions {
   readonly settings: AgentSettings;
@@ -56,20 +58,30 @@ export function createAnthropicLlm({
   // by the policy table. The SDK logs the request, goal text included, to the console when
   // ANTHROPIC_LOG asks for it, so its logger is off: the log line of mapGoal is the only record of
   // a call.
-  const client = new Anthropic({
-    apiKey: settings.apiKey,
-    timeout: settings.timeoutMilliseconds,
-    maxRetries: SDK_RETRIES_OFF,
-    logLevel: 'off',
-    fetch,
-  });
+  function createClient(clientFetch: typeof globalThis.fetch | undefined): Anthropic {
+    return new Anthropic({
+      apiKey: settings.apiKey,
+      timeout: settings.timeoutMilliseconds,
+      maxRetries: SDK_RETRIES_OFF,
+      logLevel: 'off',
+      fetch: clientFetch,
+    });
+  }
+  const networkClient = createClient(fetch);
+  // A simulated fault gets a client of its own, with the simulation as its fetch. Only the fetch
+  // differs: the SDK, the retry policy and the judgment of the reply are the code a real failure
+  // meets (docs/agent.md section 8). It is built per call because a fault is chosen per request.
+  function clientFor(fault: AgentFault | undefined): Anthropic {
+    if (fault === undefined) return networkClient;
+    return createClient(createSimulatedFaultFetch(fault, skillGraph));
+  }
   // Built once, so a schema that Zod cannot convert fails at start-up and not on the first request.
   const outputFormat = zodOutputFormat(goalMappingReplySchema);
 
   // One attempt, with a signal of its own. The SDK's timeout is cleared when the response headers
   // arrive, so a server could keep a GET waiting after them; the signal also ends the read of the
   // body.
-  async function sendOnce(prompt: GoalMappingPrompt): Promise<Delivery> {
+  async function sendOnce(client: Anthropic, prompt: GoalMappingPrompt): Promise<Delivery> {
     const attemptTimeout = AbortSignal.timeout(settings.timeoutMilliseconds);
     try {
       // create, not parse: parse throws on a reply it cannot read before the stop reason can be
@@ -92,18 +104,24 @@ export function createAnthropicLlm({
 
   // At most maxRetries more attempts, at once, and only after a failure that the policy table
   // marks as retryable.
-  async function sendWithRetry(prompt: GoalMappingPrompt, attempt = 1): Promise<CountedDelivery> {
-    const delivery = await sendOnce(prompt);
+  async function sendWithRetry(
+    client: Anthropic,
+    prompt: GoalMappingPrompt,
+    attempt = 1,
+  ): Promise<CountedDelivery> {
+    const delivery = await sendOnce(client, prompt);
     const shouldRetry = !delivery.ok && FAILURE_POLICY[delivery.failure].isRetryable;
-    if (shouldRetry && attempt <= settings.maxRetries) return sendWithRetry(prompt, attempt + 1);
+    if (shouldRetry && attempt <= settings.maxRetries) {
+      return sendWithRetry(client, prompt, attempt + 1);
+    }
     return { ...delivery, attempts: attempt };
   }
 
   return {
-    async mapGoal(goalText: string): Promise<LlmResult> {
+    async mapGoal(goalText: string, fault?: AgentFault): Promise<LlmResult> {
       const prompt = buildGoalMappingPrompt(goalText, templates, skillGraph);
       const startedAt = performance.now();
-      const delivery = await sendWithRetry(prompt);
+      const delivery = await sendWithRetry(clientFor(fault), prompt);
       const callFacts = {
         model: settings.model,
         attempts: delivery.attempts,

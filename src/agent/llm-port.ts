@@ -1,3 +1,4 @@
+import type { AgentFault } from '../domain/agent-faults.ts';
 import type { Level } from '../domain/levels.ts';
 import type { SkillId } from '../domain/skill.ts';
 
@@ -52,5 +53,7 @@ export type LlmResult = LlmVerdict & { readonly call: LlmCall };
 // The only way the rest of the service reaches a model. src/agent/anthropic-llm.ts is the one
 // implementation that imports the SDK; tests use a fake.
 export interface LlmPort {
-  mapGoal(goalText: string): Promise<LlmResult>;
+  // With a fault, the implementation simulates that failure instead of calling the model
+  // (docs/agent.md section 8). The caller passes one only when the service allows faults.
+  mapGoal(goalText: string, fault?: AgentFault): Promise<LlmResult>;
 }

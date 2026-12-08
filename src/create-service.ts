@@ -14,6 +14,8 @@ import { DEFAULT_WEB_ROOT } from './http/web.ts';
 import { loadGoalTemplates } from './load-goal-templates.ts';
 import { loadSkillGraph } from './load-skill-graph.ts';
 
+const FAULTS_ON_MESSAGE = 'fault injection is on: the x-fault header can make the agent fail';
+
 // The LLM and the circuit breaker that guards it. The breaker lives as long as the service, so
 // every request shares it: it counts the failures of the API, not of one user.
 function createGoalMappingAgent(
@@ -72,6 +74,7 @@ export async function createService(
         skillGraph,
         goalTemplates,
         goalMappingAgent,
+        allowFaults: config.allowFaults,
         skillProfiles: createSkillProfileRepository(db),
         pathVersions: createPathVersionRepository(db),
       },
@@ -87,6 +90,8 @@ export async function createService(
       config.agent === null ? { enabled: false } : { enabled: true, model: config.agent.model },
       'goal mapping agent',
     );
+    // A switch that lets a header make the agent fail must show in the log of whoever sets it.
+    if (config.allowFaults) app.log.warn(FAULTS_ON_MESSAGE);
     // Logged once the server listens, so the line is never false for a listen that fails. The
     // address is the config, which is what server.ts gives listen.
     app.addHook('onListen', () => {

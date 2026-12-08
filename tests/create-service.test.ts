@@ -14,15 +14,23 @@ import { canBindLocalPort } from './support/can-bind-local-port.ts';
 import { errorRejectedBy } from './support/error-rejected-by.ts';
 import { type Fault, createFaultFetch } from './support/fault-fetch.ts';
 import { PERSONA_SKILLS } from './support/persona-skill-graph.ts';
-import { createLineCapture } from './support/recording-log.ts';
+import { PINO_WARN_LEVEL, createLineCapture } from './support/recording-log.ts';
 
 const IN_MEMORY_DATABASE = ':memory:';
 // listen rejects at once for a port outside 0 to 65535, so a failing listen needs no socket.
 const OUT_OF_RANGE_PORT = 70_000;
+const FAULTS_ON_MESSAGE = 'fault injection is on: the x-fault header can make the agent fail';
 const CAN_BIND = await canBindLocalPort();
 
 function configFor(dbPath: string): Config {
-  return { port: 0, host: '127.0.0.1', dbPath, logLevel: 'silent', agent: null };
+  return {
+    port: 0,
+    host: '127.0.0.1',
+    dbPath,
+    logLevel: 'silent',
+    agent: null,
+    allowFaults: false,
+  };
 }
 
 // Counts the real closes and still performs them. Install it after any setup that opens a
@@ -253,6 +261,22 @@ describe('createService with the goal mapping agent', () => {
         }),
       );
       expect(JSON.stringify(lines)).not.toContain(AGENT_SETTINGS.apiKey);
+    });
+
+    // A switch that lets a header make the agent fail must show in the first lines of the log of
+    // whoever sets it, at a level that stands out.
+    it('warns that fault injection is on when the configuration allows it', async () => {
+      const lines = await logLinesOfStartUp({ ...AGENT_CONFIG, allowFaults: true });
+
+      expect(lines).toContainEqual(
+        expect.objectContaining({ level: PINO_WARN_LEVEL, msg: FAULTS_ON_MESSAGE }),
+      );
+    });
+
+    it('does not mention fault injection when the configuration does not allow it', async () => {
+      const lines = await logLinesOfStartUp(AGENT_CONFIG);
+
+      expect(JSON.stringify(lines)).not.toContain('fault injection');
     });
   });
 

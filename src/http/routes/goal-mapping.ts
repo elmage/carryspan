@@ -3,16 +3,21 @@ import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
 import { mapGoal } from '../../agent/map-goal.ts';
 import type { AppServices } from '../app.ts';
 import { errorResponseSchema } from '../schemas/error.ts';
-import { goalMappingResponseSchema } from '../schemas/goal-mapping.ts';
+import { faultHeadersSchema, goalMappingResponseSchema } from '../schemas/goal-mapping.ts';
 import { skillProfileParamsSchema } from '../schemas/skill-profile.ts';
 import { requireSkillProfile } from './require-skill-profile.ts';
 
 const TAGS = ['goal mapping'];
 
+// The header as a typed read. With faults allowed the route schema has already refused any value
+// outside the list, so this parse never throws; it gives the handler the narrowed type.
+const requestedFaultSchema = faultHeadersSchema.shape['x-fault'];
+
 export function goalMappingRoutes({
   goalMappingAgent,
   goalTemplates,
   skillProfiles,
+  allowFaults,
 }: AppServices): FastifyPluginCallbackZod {
   return (app, _options, done) => {
     // Goal mapping by the agent, or by keywords (docs/agent.md, docs/domain.md section 6). A GET:
@@ -29,6 +34,8 @@ export function goalMappingRoutes({
             'targets, then sends them to the gap analysis or the learning path.',
           tags: TAGS,
           params: skillProfileParamsSchema,
+          // Left out when faults are off, so the header is then neither checked nor documented.
+          ...(allowFaults ? { headers: faultHeadersSchema } : {}),
           response: {
             200: goalMappingResponseSchema,
             400: errorResponseSchema,
@@ -36,12 +43,17 @@ export function goalMappingRoutes({
           },
         },
       },
-      (request) =>
-        mapGoal(
+      (request) => {
+        const fault = allowFaults
+          ? requestedFaultSchema.parse(request.headers['x-fault'])
+          : undefined;
+        return mapGoal(
           requireSkillProfile(skillProfiles, request.params.id).goal,
           { agent: goalMappingAgent, templates: goalTemplates },
           request.log,
-        ),
+          fault,
+        );
+      },
     );
 
     done();

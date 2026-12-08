@@ -7,6 +7,8 @@ const DEFAULT_PORT = 3000;
 const MAX_PORT = 65_535;
 const DEFAULT_HOST = '127.0.0.1';
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
+// The one value of ALLOW_FAULTS that turns fault injection on (docs/agent.md section 8).
+const FAULTS_ON_VALUE = '1';
 
 // The fixed values of the LLM layer (docs/agent.md section 3). They are not environment
 // variables: only the key decides whether the agent runs.
@@ -44,6 +46,9 @@ export interface Config {
   readonly logLevel: LogLevel;
   // null when there is no API key: the agent is off and the deterministic core answers alone.
   readonly agent: AgentSettings | null;
+  // True only when ALLOW_FAULTS is 1, trimmed: a request may then ask the agent to simulate a
+  // failure.
+  readonly allowFaults: boolean;
 }
 
 const envSchema = z.object({
@@ -54,6 +59,10 @@ const envSchema = z.object({
   // Trimmed, because a key pasted into a shell or an env file easily carries a newline. Empty
   // means the agent is off.
   ANTHROPIC_API_KEY: z.string().trim().default(''),
+  // A string and not a boolean: only the value 1 (trimmed, like the key) switches faults on, so
+  // "true" or "yes" in a production environment cannot enable a header that makes the agent fail
+  // on request.
+  ALLOW_FAULTS: z.string().trim().default('0'),
 });
 
 export class ConfigError extends Error {
@@ -74,13 +83,14 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     );
   }
 
-  const { PORT, HOST, DB_PATH, LOG_LEVEL, ANTHROPIC_API_KEY } = result.data;
+  const { PORT, HOST, DB_PATH, LOG_LEVEL, ANTHROPIC_API_KEY, ALLOW_FAULTS } = result.data;
   return {
     port: PORT,
     host: HOST,
     dbPath: DB_PATH,
     logLevel: LOG_LEVEL,
     agent: agentSettingsFor(ANTHROPIC_API_KEY),
+    allowFaults: ALLOW_FAULTS === FAULTS_ON_VALUE,
   };
 }
 

@@ -27,6 +27,9 @@ export function textOfLogged(value: unknown): string {
   );
 }
 
+// Pino writes the level as a number, and this is its number for warn.
+export const PINO_WARN_LEVEL = 40;
+
 // A logger stream for Fastify that parses every JSON line it is given. The array keeps filling while
 // the app runs, so a test reads it after the step under test.
 export function createLineCapture(): {

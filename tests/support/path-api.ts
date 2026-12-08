@@ -31,8 +31,16 @@ export function getSkillProfile(app: App, profileId: number | string) {
   return app.inject({ method: 'GET', url: `/skill-profiles/${String(profileId)}` });
 }
 
-export function getGoalMapping(app: App, profileId: number | string) {
-  return app.inject({ method: 'GET', url: `/skill-profiles/${String(profileId)}/goal-mapping` });
+export function getGoalMapping(
+  app: App,
+  profileId: number | string,
+  headers: Readonly<Record<string, string>> = {},
+) {
+  return app.inject({
+    method: 'GET',
+    url: `/skill-profiles/${String(profileId)}/goal-mapping`,
+    headers,
+  });
 }
 
 export function postGapAnalysis(app: App, profileId: number | string, payload: object) {

@@ -5,6 +5,7 @@ import type {
   LlmPort,
   LlmResult,
 } from '../../src/agent/llm-port.ts';
+import type { AgentFault } from '../../src/domain/agent-faults.ts';
 
 export type FakeLlmBehavior =
   | { readonly mapping: LlmGoalMapping }
@@ -15,6 +16,8 @@ export type FakeLlmBehavior =
 export interface FakeLlm extends LlmPort {
   // Every goal text the fake received, in order.
   readonly goalTexts: readonly string[];
+  // The fault each of those calls asked for, in the same order; undefined for a call with none.
+  readonly faults: readonly (AgentFault | undefined)[];
 }
 
 export const FAKE_SUCCESS_CALL: LlmCall = {
@@ -45,13 +48,16 @@ export function createFakeLlm(
   ...behaviors: readonly [FakeLlmBehavior, ...FakeLlmBehavior[]]
 ): FakeLlm {
   const goalTexts: string[] = [];
+  const faults: (AgentFault | undefined)[] = [];
   const lastBehavior = behaviors.at(-1) ?? behaviors[0];
   return {
     goalTexts,
-    mapGoal(goalText: string): Promise<LlmResult> {
+    faults,
+    mapGoal(goalText: string, fault?: AgentFault): Promise<LlmResult> {
       // The calls so far are the index of this call's behavior, so read it before the push.
       const behavior = behaviors[goalTexts.length] ?? lastBehavior;
       goalTexts.push(goalText);
+      faults.push(fault);
       if ('throws' in behavior) return Promise.reject(behavior.throws);
       if ('failure' in behavior) {
         return Promise.resolve({ ok: false, failure: behavior.failure, call: FAKE_FAILED_CALL });

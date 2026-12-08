@@ -25,6 +25,15 @@ describe('createFakeLlm', () => {
     expect(llm.goalTexts).toEqual(['first', 'second', 'third']);
   });
 
+  it('records the fault each call asked for, and undefined for a call that asked for none', async () => {
+    const llm = createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING });
+
+    await llm.mapGoal('first');
+    await llm.mapGoal('second', 'refusal');
+
+    expect(llm.faults).toEqual([undefined, 'refusal']);
+  });
+
   it('rejects when a behavior says it throws', async () => {
     const thrown = new Error('the port is broken');
     const llm = createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING }, { throws: thrown });

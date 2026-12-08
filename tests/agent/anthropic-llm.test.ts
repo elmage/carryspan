@@ -660,4 +660,69 @@ describe('createAnthropicLlm', () => {
       expect(textOfLogged({ answer, lines: log.lines })).not.toContain(CANARY_PREFIX);
     });
   });
+
+  // A request may ask for a failure with the x-fault header (docs/agent.md section 8). The network
+  // here answers with a valid mapping, so a call that reached it would succeed: each test below
+  // fails unless the fault replaced the call.
+  describe('a simulated fault', () => {
+    const NETWORK_ANSWER = replyFault(FULLSTACK_TYPESCRIPT_MAPPING);
+    // Nothing was sent to a model, so no tokens were used.
+    const NO_TOKENS = { inputTokens: 0, outputTokens: 0 } as const;
+
+    it.each([
+      ['malformed', 'invalid-reply', 'end_turn'],
+      ['refusal', 'refusal', 'refusal'],
+      ['unknown_skill', 'unknown-skill', 'end_turn'],
+    ] as const)(
+      '%s is %s, judged by the code that judges a real reply',
+      async (fault, failure, stopReason) => {
+        const { llm, faultFetch } = createLlm(NETWORK_ANSWER);
+
+        const result = await llm.mapGoal(GOAL.text, fault);
+
+        expect(result).toEqual({
+          ok: false,
+          failure,
+          call: {
+            requestId: `req_simulated_${fault}`,
+            model: AGENT_SETTINGS.model,
+            attempts: 1,
+            latencyMilliseconds: expect.any(Number) as unknown,
+            ...NO_TOKENS,
+            stopReason,
+          },
+        });
+        expect(faultFetch.requests).toEqual([]);
+      },
+    );
+
+    it.each(['timeout', 'slow'] as const)(
+      '%s is timeout after one attempt, with no response facts',
+      async (fault) => {
+        const { llm, faultFetch } = createLlm(NETWORK_ANSWER, { timeoutMilliseconds: 20 });
+
+        const result = await llm.mapGoal(GOAL.text, fault);
+
+        expect(result).toEqual({
+          ok: false,
+          failure: 'timeout',
+          call: {
+            ...NO_RESPONSE,
+            model: AGENT_SETTINGS.model,
+            latencyMilliseconds: expect.any(Number) as unknown,
+          },
+        });
+        expect(faultFetch.requests).toEqual([]);
+      },
+    );
+
+    it('calls the network as usual when there is no fault', async () => {
+      const { llm, faultFetch } = createLlm(NETWORK_ANSWER);
+
+      const result = await llm.mapGoal(GOAL.text);
+
+      expect(result.ok).toBe(true);
+      expect(faultFetch.requests).toHaveLength(1);
+    });
+  });
 });

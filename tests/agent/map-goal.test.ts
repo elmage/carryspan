@@ -11,7 +11,7 @@ import { loadSkillGraph } from '../../src/load-skill-graph.ts';
 import { AGENT_SETTINGS, FULLSTACK_TYPESCRIPT_MAPPING } from '../support/agent-fixtures.ts';
 import { FAKE_FAILED_CALL, FAKE_SUCCESS_CALL, createFakeLlm } from '../support/fake-llm.ts';
 import { type ManualClock, createManualClock } from '../support/manual-clock.ts';
-import { createRecordingLog } from '../support/recording-log.ts';
+import { type LoggedLine, createRecordingLog } from '../support/recording-log.ts';
 
 type Goal = SkillProfile['goal'];
 
@@ -65,8 +65,11 @@ function createAgent(llm: LlmPort, clock: ManualClock = createManualClock()): Go
 }
 
 // An agent whose breaker is already open; its LLM would answer, so an answer from it would show.
-function createPausedAgent(): GoalMappingAgent {
-  const agent = createAgent(createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING }));
+// A test that wants to see whether the port was reached passes its own.
+function createPausedAgent(
+  llm: LlmPort = createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING }),
+): GoalMappingAgent {
+  const agent = createAgent(llm);
   for (let failure = 0; failure < AGENT_SETTINGS.circuitFailureThreshold; failure += 1) {
     agent.breaker.recordFailure();
   }
@@ -242,6 +245,136 @@ describe('mapGoal', () => {
 
       expect(answer).toStrictEqual({ ...FULLSTACK_TYPESCRIPT_MAPPING, source: 'agent' });
       expect(JSON.stringify({ answer, lines: log.lines })).not.toContain(CANARY);
+    });
+  });
+
+  // A request may ask for a simulated failure (docs/agent.md section 8). The route passes the fault
+  // only when the service allows faults; mapGoal hands it to the port and says so in its log lines.
+  describe('a requested fault', () => {
+    const FAULT = 'timeout';
+    const THROWN = new Error('the port is broken');
+
+    it('is passed to the port', async () => {
+      const llm = createFakeLlm({ failure: 'refusal' });
+
+      await mapGoal(
+        RAG_GOAL,
+        { agent: createAgent(llm), templates },
+        createRecordingLog(),
+        'refusal',
+      );
+
+      expect(llm.faults).toEqual(['refusal']);
+    });
+
+    it('answers with the fallback of the failure that the port returns for it', async () => {
+      const llm = createFakeLlm({ failure: 'refusal' });
+
+      const answer = await mapGoal(
+        RAG_GOAL,
+        { agent: createAgent(llm), templates },
+        createRecordingLog(),
+        'refusal',
+      );
+
+      expect(answer).toStrictEqual(fallbackAnswerFor(RAG_GOAL, 'refusal'));
+    });
+
+    it('is not passed when the request asked for none', async () => {
+      const llm = createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING });
+
+      await mapGoal(RAG_GOAL, { agent: createAgent(llm), templates }, createRecordingLog());
+
+      expect(llm.faults).toEqual([undefined]);
+    });
+
+    // Every line of a faulted request says so, so a log reader never takes a simulated failure for
+    // a real one.
+    interface FaultedRequestCase {
+      readonly description: string;
+      readonly createAgentFor: () => GoalMappingAgent;
+      readonly line: LoggedLine;
+    }
+    const LINES_OF_A_FAULTED_REQUEST: readonly FaultedRequestCase[] = [
+      {
+        description: 'a success',
+        createAgentFor: () => createAgent(createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING })),
+        line: {
+          level: 'info',
+          message: 'goal mapped by the agent',
+          fields: { ...FAKE_SUCCESS_CALL, outcome: 'success', injectedFault: FAULT },
+        },
+      },
+      {
+        description: 'a failure',
+        createAgentFor: () => createAgent(createFakeLlm({ failure: 'timeout' })),
+        line: {
+          level: 'warn',
+          message: FALLBACK_MESSAGE,
+          fields: { ...FAKE_FAILED_CALL, outcome: 'timeout', injectedFault: FAULT },
+        },
+      },
+      {
+        description: 'a port that throws',
+        createAgentFor: () => createAgent(createFakeLlm({ throws: THROWN })),
+        line: {
+          level: 'warn',
+          message: FALLBACK_MESSAGE,
+          fields: { outcome: 'unexpected', err: THROWN, injectedFault: FAULT },
+        },
+      },
+      {
+        description: 'an open breaker',
+        createAgentFor: () => createPausedAgent(),
+        line: {
+          level: 'info',
+          message: PAUSED_MESSAGE,
+          fields: { outcome: 'circuit-open', injectedFault: FAULT },
+        },
+      },
+    ];
+
+    it.each(LINES_OF_A_FAULTED_REQUEST)(
+      'is named in the one line written after $description',
+      async ({ createAgentFor, line }) => {
+        const log = createRecordingLog();
+
+        await mapGoal(RAG_GOAL, { agent: createAgentFor(), templates }, log, FAULT);
+
+        expect(log.lines).toEqual([line]);
+      },
+    );
+
+    it('adds no injectedFault field to the line of a request that asked for none', async () => {
+      const log = createRecordingLog();
+      const agent = createAgent(createFakeLlm({ failure: 'timeout' }));
+
+      await mapGoal(RAG_GOAL, { agent, templates }, log);
+
+      expect(log.lines[0]?.fields).not.toHaveProperty('injectedFault');
+    });
+
+    it('never reaches the port while the breaker is open', async () => {
+      const llm = createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING });
+
+      const answer = await mapGoal(
+        RAG_GOAL,
+        { agent: createPausedAgent(llm), templates },
+        createRecordingLog(),
+        FAULT,
+      );
+
+      expect(answer).toStrictEqual(fallbackAnswerFor(RAG_GOAL, 'circuit_open'));
+      expect(llm.faults).toEqual([]);
+    });
+
+    it('answers no_key and logs nothing when the agent is off', async () => {
+      const log = createRecordingLog();
+
+      const answer = await mapGoal(RAG_GOAL, { agent: null, templates }, log, FAULT);
+
+      expect(answer).toStrictEqual(fallbackAnswerFor(RAG_GOAL, 'no_key'));
+      expect(log.lines).toEqual([]);
     });
   });
 

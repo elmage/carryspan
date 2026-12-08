@@ -1,3 +1,4 @@
+import type { AgentFault } from '../domain/agent-faults.ts';
 import type { FallbackReason } from '../domain/fallback-reasons.ts';
 import type { GoalTemplate } from '../domain/goal-templates-file.ts';
 import type { SkillProfile } from '../domain/skill-profile.ts';
@@ -28,6 +29,8 @@ type LogOutcome = 'success' | 'circuit-open' | FailureOutcome;
 interface LogFields extends Partial<LlmCall> {
   readonly outcome: LogOutcome;
   readonly err?: unknown;
+  // Present on every line of a request that asked for a simulated failure, and only there.
+  readonly injectedFault?: AgentFault;
 }
 
 // The two levels of one request log that map-goal writes: a Fastify request logger fits it.
@@ -60,8 +63,9 @@ export async function mapGoal(
   goal: SkillProfile['goal'],
   { agent, templates }: GoalMappingDependencies,
   log: AgentLog,
+  fault?: AgentFault,
 ): Promise<GoalMappingAnswer> {
-  const verdict = agent === null ? NO_KEY : await askAgent(agent, goal.text, log);
+  const verdict = agent === null ? NO_KEY : await askAgent(agent, goal.text, log, fault);
   if (!verdict.ok) {
     return {
       ...mapGoalByTemplate(goal, templates),
@@ -84,29 +88,34 @@ function answerOfAgent({ templateId, rationale, targets }: LlmGoalMapping): Goal
 }
 
 // Writes the one log line of the request. The goal text is not in it: only the facts of the call.
+// A requested fault is named in every line, so a log reader never takes a simulated failure for a
+// real one. The breaker is the real one, shared with every request: an open breaker makes no call,
+// fault or not.
 async function askAgent(
   { llm, breaker }: GoalMappingAgent,
   goalText: string,
   log: AgentLog,
+  fault: AgentFault | undefined,
 ): Promise<AgentVerdict> {
+  const faultLogFields = fault === undefined ? {} : { injectedFault: fault };
   if (breaker.isOpen()) {
-    log.info({ outcome: 'circuit-open' }, PAUSED_MESSAGE);
+    log.info({ outcome: 'circuit-open', ...faultLogFields }, PAUSED_MESSAGE);
     return { ok: false, reason: 'circuit_open' };
   }
   let result: LlmResult;
   try {
-    result = await llm.mapGoal(goalText);
+    result = await llm.mapGoal(goalText, fault);
   } catch (error: unknown) {
-    log.warn({ outcome: 'unexpected', err: error }, FALLBACK_MESSAGE);
+    log.warn({ outcome: 'unexpected', err: error, ...faultLogFields }, FALLBACK_MESSAGE);
     recordOutcome('unexpected', breaker);
     return { ok: false, reason: FAILURE_POLICY.unexpected.reason };
   }
   if (result.ok) {
     breaker.recordSuccess();
-    log.info({ ...result.call, outcome: 'success' }, 'goal mapped by the agent');
+    log.info({ ...result.call, outcome: 'success', ...faultLogFields }, 'goal mapped by the agent');
     return { ok: true, mapping: result.mapping };
   }
-  log.warn({ ...result.call, outcome: result.failure }, FALLBACK_MESSAGE);
+  log.warn({ ...result.call, outcome: result.failure, ...faultLogFields }, FALLBACK_MESSAGE);
   recordOutcome(result.failure, breaker);
   return { ok: false, reason: FAILURE_POLICY[result.failure].reason };
 }

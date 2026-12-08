@@ -22,6 +22,8 @@ export function createTestServices(): TestServices {
       // The agent is off, so a test never needs a key or the network; one that needs a model
       // replaces this through buildTestApp's replaceServices.
       goalMappingAgent: null,
+      // Faults are off, so a test only meets the x-fault header when it turns them on itself.
+      allowFaults: false,
       skillProfiles: createSkillProfileRepository(database.db),
       pathVersions: createPathVersionRepository(database.db),
     },

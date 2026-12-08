@@ -1,19 +1,37 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createCircuitBreaker } from '../../../src/agent/circuit-breaker.ts';
+import { validateGoalMappingReply } from '../../../src/agent/goal-mapping-reply.ts';
 import type { LlmFailure } from '../../../src/agent/llm-port.ts';
 import type { GoalMappingAnswer } from '../../../src/agent/map-goal.ts';
 import type { FallbackReason } from '../../../src/domain/fallback-reasons.ts';
+import type { LearningPath } from '../../../src/domain/learning-path.ts';
 import type { SkillProfile } from '../../../src/domain/skill-profile.ts';
 import type { App, AppServices, ServerOptions } from '../../../src/http/app.ts';
+import { goalMappingResponseSchema } from '../../../src/http/schemas/goal-mapping.ts';
+import { loadGoalTemplates } from '../../../src/load-goal-templates.ts';
+import { loadSkillGraph } from '../../../src/load-skill-graph.ts';
 import { AGENT_SETTINGS, FULLSTACK_TYPESCRIPT_MAPPING } from '../../support/agent-fixtures.ts';
 import { buildTestApp } from '../../support/build-test-app.ts';
 import type { ErrorBody } from '../../support/error-body.ts';
 import { type FakeLlm, createFakeLlm } from '../../support/fake-llm.ts';
+import {
+  GOAL_MAPPING_PATH,
+  type Spec,
+  exampleBody,
+  responseExamples,
+} from '../../support/openapi-example.ts';
+import { postLearningPath } from '../../support/path-api.ts';
+import {
+  findDuplicateSkillIds,
+  findPrerequisiteViolations,
+} from '../../support/path-invariants.ts';
 import { AI_ENGINEER_RAG_TARGETS, PERSONA_SKILLS } from '../../support/persona-skill-graph.ts';
 import { createLineCapture } from '../../support/recording-log.ts';
 
 const UNUSED_PROFILE_ID = 4_242;
+const skillGraph = loadSkillGraph();
+const templates = loadGoalTemplates(skillGraph);
 
 function profileWithGoal(type: SkillProfile['goal']['type'], text: string): object {
   return { skills: PERSONA_SKILLS, goal: { type, text }, dailyMinutes: 60 };
@@ -39,6 +57,14 @@ describe('goal mapping routes', () => {
 
   const mapGoal = (app: App, id: number | string) =>
     app.inject({ method: 'GET', url: `/skill-profiles/${String(id)}/goal-mapping` });
+
+  // One breaker per service, as createService builds it: the requests of an app share it.
+  const withAgent =
+    (llm: FakeLlm) =>
+    (services: AppServices): AppServices => ({
+      ...services,
+      goalMappingAgent: { llm, breaker: createCircuitBreaker(AGENT_SETTINGS) },
+    });
 
   afterEach(async () => {
     await Promise.all(apps.splice(0).map((app) => app.close()));
@@ -103,14 +129,6 @@ describe('goal mapping routes', () => {
         source: 'fallback',
         fallbackReason,
       });
-
-      // One breaker per service, as createService builds it: the requests of an app share it.
-      const withAgent =
-        (llm: FakeLlm) =>
-        (services: AppServices): AppServices => ({
-          ...services,
-          goalMappingAgent: { llm, breaker: createCircuitBreaker(AGENT_SETTINGS) },
-        });
 
       const createRagProfile = (app: App) =>
         createProfile(app, profileWithGoal('role', RAG_GOAL_TEXT));
@@ -210,6 +228,126 @@ describe('goal mapping routes', () => {
 
       expect(response.statusCode).toBe(400);
       expect(response.json<ErrorBody>().issues?.[0]).toMatch(/^params\/id/);
+    });
+  });
+
+  describe('the examples of the 200 response in /docs', () => {
+    // The examples as /docs serves them, each parsed by the response schema, so an example the API
+    // would never send fails here.
+    const examplesOf = async (app: App) => {
+      const spec = (await app.inject({ method: 'GET', url: '/docs/json' })).json<Spec>();
+      const examples = responseExamples(spec, GOAL_MAPPING_PATH, '200').map((example) =>
+        goalMappingResponseSchema.parse(example),
+      );
+      return { spec, examples };
+    };
+
+    it('show an answer of the agent and an answer of the keyword fallback', async () => {
+      const { examples } = await examplesOf(await build());
+
+      expect(examples.map(({ source }) => source)).toEqual(
+        expect.arrayContaining(['agent', 'fallback']),
+      );
+    });
+
+    it('show the fallback reasons no_key and timeout', async () => {
+      const { examples } = await examplesOf(await build());
+
+      const reasons = examples.flatMap((example) =>
+        example.source === 'fallback' ? [example.fallbackReason] : [],
+      );
+      expect(reasons).toEqual(expect.arrayContaining(['no_key', 'timeout']));
+    });
+
+    // The persona of the /skill-profiles example is the one the examples describe. Each fallback
+    // example is the keyword answer for that persona, with a reason of its own, so none can go
+    // stale when the templates change.
+    it('show, for every fallback, the live keyword answer for the example profile', async () => {
+      const app = await build();
+      const { spec, examples } = await examplesOf(app);
+      const id = await createProfile(app, exampleBody(spec, '/skill-profiles'));
+      const live = (await mapGoal(app, id)).json<GoalMappingAnswer>();
+
+      const fallbackExamples = examples.filter(({ source }) => source === 'fallback');
+
+      expect(fallbackExamples).not.toHaveLength(0);
+      // The live route has no key here, so its reason is no_key: an example differs from it only in
+      // the reason it shows.
+      for (const example of fallbackExamples) {
+        expect({ ...example, fallbackReason: 'no_key' }).toEqual(live);
+      }
+    });
+
+    it('show an answer of the agent that the validator of its replies accepts', async () => {
+      const { examples } = await examplesOf(await build());
+
+      const agentExample = examples.find(({ source }) => source === 'agent');
+
+      const reply = {
+        templateId: agentExample?.templateId,
+        rationale: agentExample?.rationale,
+        targets: agentExample?.targets,
+      };
+      expect(validateGoalMappingReply(reply, templates, skillGraph)).toMatchObject({ ok: true });
+    });
+  });
+
+  // What a client does with the goal text: ask for the targets of the stored goal, then plan the
+  // path from them. The path route never sees the agent, so what the agent changes is the targets.
+  describe('the path planned from the mapped goal, with the agent off and on', () => {
+    const PATH_INPUTS = { profileSkills: PERSONA_SKILLS, excludedSkillIds: [] };
+
+    const mapThenPlan = async (app: App) => {
+      const id = await createProfile(app, profileWithGoal('role', 'AI engineer building RAG apps'));
+      const mapping = (await mapGoal(app, id)).json<GoalMappingAnswer>();
+      const response = await postLearningPath(app, id, {
+        targets: mapping.targets,
+        excludedSkillIds: PATH_INPUTS.excludedSkillIds,
+      });
+      return { mapping, response, path: response.json<LearningPath>() };
+    };
+
+    const expectValidPath = (path: LearningPath): void => {
+      expect(path.steps.length).toBeGreaterThan(0);
+      expect(findDuplicateSkillIds(path)).toEqual([]);
+      expect(findPrerequisiteViolations(path, PATH_INPUTS, skillGraph)).toEqual([]);
+    };
+
+    it('is valid with the agent off, from the keyword targets', async () => {
+      const { mapping, response, path } = await mapThenPlan(await build());
+
+      expect(mapping).toMatchObject({ source: 'fallback', fallbackReason: 'no_key' });
+      expect(response.statusCode).toBe(200);
+      expectValidPath(path);
+    });
+
+    it('is valid with the agent on, from the targets the agent chose', async () => {
+      const llm = createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING });
+
+      const { mapping, response, path } = await mapThenPlan(await build(withAgent(llm)));
+
+      expect(mapping).toMatchObject({ source: 'agent', templateId: 'fullstack-typescript' });
+      expect(response.statusCode).toBe(200);
+      expectValidPath(path);
+    });
+
+    it('differs from the path with the agent off, because the agent chose other targets', async () => {
+      const off = await mapThenPlan(await build());
+      const llm = createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING });
+
+      const on = await mapThenPlan(await build(withAgent(llm)));
+
+      expect(on.path).not.toEqual(off.path);
+    });
+
+    it('equals the path with the agent off when the agent fails', async () => {
+      const off = await mapThenPlan(await build());
+      const llm = createFakeLlm({ failure: 'refusal' });
+
+      const failing = await mapThenPlan(await build(withAgent(llm)));
+
+      expect(failing.mapping).toMatchObject({ source: 'fallback', fallbackReason: 'refusal' });
+      expect(failing.path).toEqual(off.path);
     });
   });
 });
