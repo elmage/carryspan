@@ -191,7 +191,7 @@ Keep it short: a few lines per field is enough. Don't put your name or other per
 - **Choice:** `claude-haiku-5-5`, effort `low`, `max_tokens` 2048, all constants in `src/config.ts`. The request sets no temperature, top_p, top_k or forced `tool_choice`.
 - **Why:** Latency, because the call sits inside a GET. Cost, because every request to the route costs a call. And a small task: picking a template from a known catalog is a short classification, the validator rejects any template or skill id that does not exist, and the eval cases will measure the picks once `pnpm eval` has run. The cap is 2048 because Haiku 5.5 thinks by default and thinking counts against it, so a tight cap could cut the reply off. Trade-off: a smaller model may pick wrongly on a vague goal, and the person edits the suggestion. I have not run `pnpm eval` with a key yet, so the choice is not measured.
 - **Agent's role:** I named Haiku in my request. Claude Code proposed effort `low` and the 2048 cap in its plan, and I approved the plan and took the settings as built.
-- **Commits:**
+- **Commits:** 403ad87, 36750a9
 - **Looking back:**
 
 ### D17. One abort budget for the whole Claude call: the timeout per attempt multiplied by the number of attempts
@@ -203,7 +203,7 @@ Keep it short: a few lines per field is enough. Don't put your name or other per
 - **Choice:** `AbortSignal.timeout(timeout × (retries + 1))` on every call, 20 s with the defaults. It also ends the sleep before a retry and the read of the body. A call that runs out of it is a `timeout` failure and the keyword matcher answers.
 - **Why:** It bounds the GET at 20 s, keeps the retry for a 5xx or a dropped connection, and adds no setting that could disagree with the other two. Trade-offs: a 429 whose `Retry-After` is longer than the budget is logged `timeout` with no request id, not `rate-limited`, and that header still holds the GET for the whole 20 s before the keywords answer. I accept both.
 - **Agent's role:** The failure-auditor, a Claude Code subagent, found the unbounded wait. Claude Code proposed the budget and built it test-first, with a fault test for each way to spend it, and I took it as built.
-- **Commits:**
+- **Commits:** 403ad87, 36750a9
 - **Looking back:**
 
 ## Anything else
