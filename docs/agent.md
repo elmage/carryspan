@@ -136,7 +136,7 @@ The breaker lives in memory, one per process, shared by every request.
 - A failure that arrives while the breaker is open, from a call that was already in flight, does not extend the pause: the 60 seconds count from the moment the breaker opened.
 - The pause is measured on the monotonic clock (`performance.now`), so a change of the system time cannot shorten or stretch it. Tests pass their own clock.
 - Requests that run at the moment the pause ends may all go through together. A simple breaker accepts that: there is no single probe call (half-open state).
-- The eval runner calls the port directly and has no breaker: a pause would hide exactly the failures the evals look for.
+- The evals have no breaker: a pause would hide exactly the failures they look for. `pnpm eval` calls the port directly; `scripts/eval-goals.ts` calls `mapGoal` with a breaker that never opens.
 
 ## 5. The log line
 
@@ -166,6 +166,8 @@ The goal then leads to a path in two calls, as a client makes them: this route a
 ## 7. Evals
 
 `src/agent/evals/goal-mapping-cases.ts` holds the eval cases: a goal text, the template the model should pick, and the skill ids it should keep. `pnpm eval` runs them against the real API and the human runs it (it needs a key). An offline test checks that every id in the cases exists in the data files and that the cases cover every template, a goal that fits none, and a goal that tries to give the model instructions.
+
+`scripts/eval-goals.ts` is a report beside `pnpm eval`, not a score. It runs ten fixed goals (5 regular, 2 vague, 2 off-topic, 1 that gives the model an order; `src/agent/evals/goal-comparison-cases.ts`) through the path the service takes with the agent on and through the keyword matcher alone, and prints the template, `source` and `fallbackReason` of both side by side, with a summary that says where the agent is worse than the matcher. It first prints the whole response of the first goal, `source` included. It runs one goal at a time with no breaker, so a dead API costs up to about 16 seconds a goal. A goal the agent failed shows the matcher's answer with the reason, as a user would see it, and the exact failure in brackets when the reason is coarser (`unavailable (auth)`); the summary says how many goals fell back and why. It writes no per-call log line (section 5): the report is the record. The exit code is 1 only when it cannot make a call (no key, or a setting that `loadConfig` refuses, which it prints as `Invalid configuration: ...`), whatever the table shows. The human runs it (`node --env-file-if-exists=.env scripts/eval-goals.ts`); its test runs it without a key.
 
 ## 8. Fault injection
 

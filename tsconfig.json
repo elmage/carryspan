@@ -18,5 +18,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["src", "tests", "*.config.ts", "eslint.config.mts", ".claude/hooks"]
+  "include": ["src", "tests", "scripts", "*.config.ts", "eslint.config.mts", ".claude/hooks"]
 }

@@ -22,7 +22,7 @@ export type GoalMappingAnswer =
     });
 
 // How the request ended, as the log line names it (docs/agent.md section 5).
-type LogOutcome = 'success' | 'circuit-open' | FailureOutcome;
+export type LogOutcome = 'success' | 'circuit-open' | FailureOutcome;
 
 // The fields of the one line a request writes. Only the facts of a call, and `err` for a port that
 // threw: nothing from the prompt or the model's text.

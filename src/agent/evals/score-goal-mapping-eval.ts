@@ -107,7 +107,7 @@ function scoreThrownError(
   };
 }
 
-function describeError(error: unknown): string {
+export function describeError(error: unknown): string {
   return error instanceof Error
     ? `${error.name}: ${error.message}`
     : 'a value that is not an Error';
