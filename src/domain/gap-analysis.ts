@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { assertSkillIdsMatchGraph } from './assert-skill-ids-match-graph.ts';
+import { assertSkillIdsKnownAndUnique } from './assert-skill-ids-known-and-unique.ts';
 import { LARGE_PLAN_HOURS, type LevelLookup, estimateHours, sumHours } from './effort.ts';
 import { InvalidGoalError } from './errors.ts';
 import { type Level, NO_LEVEL, levelOrNoneSchema, levelSchema } from './levels.ts';
@@ -50,7 +50,7 @@ export function analyzeGap(
   goal: GoalSkills,
   graph: SkillGraph,
 ): GapAnalysis {
-  assertGoalMatchesGraph(goal, graph);
+  assertGoalSkillsKnownAndUnique(goal, graph);
   const context = createContext(profile, goal, graph);
   const chosenLevels = chooseLevels(goal, context);
   const { gapLevels, alreadyMet } = splitByProfile(
@@ -82,10 +82,10 @@ interface GapContext {
   readonly excludedSkillIds: ReadonlySet<SkillId>;
 }
 
-// Every id must be in the graph and listed once per list. A skill that is both a target and
-// excluded is not an error: the exclusion wins (docs/domain.md section 7).
-function assertGoalMatchesGraph(goal: GoalSkills, graph: SkillGraph): void {
-  assertSkillIdsMatchGraph(
+// A skill that is both a target and excluded is not an error: the exclusion wins (docs/domain.md
+// section 7).
+function assertGoalSkillsKnownAndUnique(goal: GoalSkills, graph: SkillGraph): void {
+  assertSkillIdsKnownAndUnique(
     [
       { noun: 'target skill', skillIds: goal.targets.map(({ skillId }) => skillId) },
       { noun: 'excluded skill', skillIds: goal.excludedSkillIds },

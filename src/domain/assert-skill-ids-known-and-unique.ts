@@ -14,7 +14,7 @@ export interface NamedSkillIds {
 // and ascending, because each is one mistake seen several times. The caller creates the error
 // for repeats, because only it knows whether the lists are a profile or a goal, and a client
 // branches on that.
-export function assertSkillIdsMatchGraph(
+export function assertSkillIdsKnownAndUnique(
   lists: readonly NamedSkillIds[],
   graph: SkillGraph,
   createRepeatedIdsError: IssuesErrorFactory,

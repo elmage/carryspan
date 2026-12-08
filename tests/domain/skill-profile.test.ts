@@ -7,7 +7,7 @@ import {
   MAXIMUM_GOAL_TEXT_LENGTH,
   MINIMUM_DAILY_MINUTES,
   type SkillProfile,
-  assertProfileMatchesGraph,
+  assertProfileSkillsKnownAndUnique,
   createLevelLookup,
   skillProfileSchema,
 } from '../../src/domain/skill-profile.ts';
@@ -167,7 +167,7 @@ function profileWithSkills(...skillIds: number[]): SkillProfile {
 }
 
 function checkAgainstGraph(profile: SkillProfile): void {
-  assertProfileMatchesGraph(profile, GRAPH);
+  assertProfileSkillsKnownAndUnique(profile, GRAPH);
 }
 
 describe('createLevelLookup', () => {
@@ -188,7 +188,7 @@ describe('createLevelLookup', () => {
   });
 });
 
-describe('assertProfileMatchesGraph', () => {
+describe('assertProfileSkillsKnownAndUnique', () => {
   it('accepts a profile whose skills are all in the graph and listed once', () => {
     expect(() => {
       checkAgainstGraph(profileWithSkills(PYTHON, JAVASCRIPT, SQL));

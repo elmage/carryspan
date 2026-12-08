@@ -55,19 +55,19 @@ export function diffPathVersions(
     const before = previousBySkillId.get(after.skillId);
     return before === undefined ? [] : [{ before, after }];
   });
-  const leftSteps = previous.steps.filter(({ skillId }) => !nextSkillIds.has(skillId));
+  const stepsNotInNext = previous.steps.filter(({ skillId }) => !nextSkillIds.has(skillId));
   const excluded = new Set(excludedSkillIds);
   return {
     added: next.steps.filter(({ skillId }) => !previousBySkillId.has(skillId)),
     // A step the profile finished is completed, even when the user also excluded it. Any other
-    // step that left is removed.
-    removed: leftSteps
+    // step missing from the next version is removed.
+    removed: stepsNotInNext
       .filter(({ state }) => state === 'open')
       .map((step) => ({
         step: toPathStep(step),
         reason: excluded.has(step.skillId) ? ('excluded' as const) : ('not-in-goal' as const),
       })),
-    completed: leftSteps.filter(({ state }) => state === 'done').map(toPathStep),
+    completed: stepsNotInNext.filter(({ state }) => state === 'done').map(toPathStep),
     changed: findChangedSteps(sharedSteps),
     moved: findMovedSteps(sharedSteps),
     remainingHoursBefore: previous.remainingHours,

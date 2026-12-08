@@ -1,6 +1,6 @@
 import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
 
-import { assertProfileMatchesGraph } from '../../domain/skill-profile.ts';
+import { assertProfileSkillsKnownAndUnique } from '../../domain/skill-profile.ts';
 import type { AppServices } from '../app.ts';
 import { errorResponseSchema } from '../schemas/error.ts';
 import {
@@ -29,7 +29,7 @@ export function skillProfileRoutes({
         },
       },
       (request, reply) => {
-        assertProfileMatchesGraph(request.body, skillGraph);
+        assertProfileSkillsKnownAndUnique(request.body, skillGraph);
         reply.code(CREATED);
         return skillProfiles.create(request.body);
       },

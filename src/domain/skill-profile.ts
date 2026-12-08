@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { assertSkillIdsMatchGraph } from './assert-skill-ids-match-graph.ts';
+import { assertSkillIdsKnownAndUnique } from './assert-skill-ids-known-and-unique.ts';
 import type { LevelLookup } from './effort.ts';
 import { InvalidProfileError } from './errors.ts';
 import { NO_LEVEL, levelSchema } from './levels.ts';
@@ -16,7 +16,7 @@ export const GOAL_TYPES = ['role', 'project', 'stack'] as const;
 export const goalTypeSchema = z.enum(GOAL_TYPES);
 
 // Shape and bounds only. Whether a skill id exists is a question for the graph (see
-// assertProfileMatchesGraph), which this schema does not hold.
+// assertProfileSkillsKnownAndUnique), which this schema does not hold.
 export const skillProfileSchema = z.object({
   skills: z.array(
     z.object({
@@ -45,8 +45,8 @@ export function createLevelLookup(profile: Pick<SkillProfile, 'skills'>): LevelL
   return (skillId) => levels.get(skillId) ?? NO_LEVEL;
 }
 
-export function assertProfileMatchesGraph(profile: SkillProfile, graph: SkillGraph): void {
-  assertSkillIdsMatchGraph(
+export function assertProfileSkillsKnownAndUnique(profile: SkillProfile, graph: SkillGraph): void {
+  assertSkillIdsKnownAndUnique(
     [{ noun: 'skill', skillIds: profile.skills.map(({ skillId }) => skillId) }],
     graph,
     (issues) => new InvalidProfileError(issues),
