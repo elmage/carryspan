@@ -10,26 +10,9 @@ Every decision must be traceable in your commits. Follow these three rules:
 
 1. **Give each decision an ID**: `D1`, `D2`, `D3`, and so on, in the order you make them.
 2. **Log it when you make it.** Add the entry to this file in the same commit as the first code that carries the decision out, or in an earlier commit. Don't write the log at the end.
-3. **Tag every commit that carries the decision out** with a trailer on the last line of the commit message:
+3. **Tag every commit that carries the decision out** with a trailer on the last line of the commit message, after a blank line, such as `Decision: D4`, with one trailer line per decision.
 
-   ```
-   Add retry wrapper for outbound HTTP calls
-
-   Decision: D4
-   ```
-
-   A commit that carries out more than one decision gets one trailer line per decision.
-
-Don't squash, rebase or force-push your history, because that removes the link between this log and your code.
-
-Check your links before you submit:
-
-```
-git log --grep="Decision: D4" --oneline
-git log --oneline -- .worklog/README.md
-```
-
-The first command should list the commits for that decision. The second should show this file growing over the five days, not appearing in one commit at the end.
+Don't squash, rebase or force-push your history, because that removes the link between this log and your code. Check your links before you submit: `git log --grep="Decision: D4" --oneline` lists the commits for that decision, and `git log --oneline -- .worklog/README.md` should show this file growing over the five days, not appearing in one commit at the end.
 
 ## About your build
 
@@ -42,8 +25,6 @@ The first command should list the commits for that decision. The second should s
 | Extensions built, if any        |                                                                           |
 
 ## Decisions
-
-Copy the block below once per decision.
 
 ### D1. Build in TypeScript on Node.js, not Python
 
@@ -214,7 +195,5 @@ Copy the block below once per decision.
 - **Looking back:**
 
 ## Anything else
-
-Optional: known limitations, shortcuts you took because of the five-day window, or what you'd build next.
 
 - D10 was decided in the spec commit 83059a9, before its entry existed, so that commit carries only `Decision: D2`. Every later commit that carries D10 out has the D10 trailer.
