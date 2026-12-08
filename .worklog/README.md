@@ -179,7 +179,7 @@ Keep it short: a few lines per field is enough. Don't put your name or other per
 - **Choice:** `AggregateError([startUpError, closeError], 'Start-up failed and the database did not close')`, start-up error first. If the close succeeds, the original error is rethrown unchanged.
 - **Why:** Neither error is lost and the start-up error keeps its own stack. No logger exists at that point (the app is not built when the migration or `buildApp` fails), so logging the close error had no clean place. It is the standard JS type for carrying several failures, and `describeStartupError` needed no change because `util.inspect` prints the message and every inner error with its stack. Trade-off: the thrown error is no longer the original, so a caller that checks its type must look inside `errors`.
 - **Agent's role:** Claude raised the gap and two options (an `AggregateError`, or log the close error and rethrow the original) and left the call to me. I chose the `AggregateError` and told it to build it test-first. idiom-reviewer pointed out that the choice belonged in this log.
-- **Commits:**
+- **Commits:** 4c25913, 7066311
 - **Looking back:**
 
 ### D16. Goal mapping runs on Claude Haiku 5.5 at low effort, with a 2048 token cap
