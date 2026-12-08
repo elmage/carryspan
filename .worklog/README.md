@@ -4,16 +4,6 @@ Record the decisions that shaped your solution, and why you made them. Pick real
 
 Keep it short: a few lines per field is enough. Don't put your name or other personal details in this file.
 
-## Linking decisions to your git history
-
-Every decision must be traceable in your commits. Follow these three rules:
-
-1. **Give each decision an ID**: `D1`, `D2`, `D3`, and so on, in the order you make them.
-2. **Log it when you make it.** Add the entry to this file in the same commit as the first code that carries the decision out, or in an earlier commit. Don't write the log at the end.
-3. **Tag every commit that carries the decision out** with a trailer on the last line of the commit message, after a blank line, such as `Decision: D4`, with one trailer line per decision.
-
-Don't squash, rebase or force-push your history, because that removes the link between this log and your code. Check your links before you submit: `git log --grep="Decision: D4" --oneline` lists the commits for that decision, and `git log --oneline -- .worklog/README.md` should show this file growing over the five days, not appearing in one commit at the end.
-
 ## About your build
 
 |                                 |                                                                           |
@@ -192,7 +182,32 @@ Don't squash, rebase or force-push your history, because that removes the link b
 - **Commits:**
 - **Looking back:**
 
+### D16. Goal mapping runs on Claude Haiku 5.5 at low effort, with a 2048 token cap
+
+- **When:** day 4
+- **Area:** LLM integration
+- **Context:** Goal mapping reads a free-text goal and picks one of five goal templates, with targets from the 100-skill catalog. It runs inside `GET /skill-profiles/:id/goal-mapping`, so a person waits on it, and every request to it costs a call, because nothing is cached. The keyword matcher answers whenever the call fails.
+- **Options considered:** Haiku 5.5 or Sonnet 5.5 as the model; effort `low` or the model's default; a cap of 2048 output tokens or a larger one.
+- **Choice:** `claude-haiku-5-5`, effort `low`, `max_tokens` 2048, all constants in `src/config.ts`. The request sets no temperature, top_p, top_k or forced `tool_choice`.
+- **Why:** Latency, because the call sits inside a GET. Cost, because every request to the route costs a call. And a small task: picking a template from a known catalog is a short classification, the validator rejects any template or skill id that does not exist, and the eval cases will measure the picks once `pnpm eval` has run. The cap is 2048 because Haiku 5.5 thinks by default and thinking counts against it, so a tight cap could cut the reply off. Trade-off: a smaller model may pick wrongly on a vague goal, and the person edits the suggestion. I have not run `pnpm eval` with a key yet, so the choice is not measured.
+- **Agent's role:** I named Haiku in my request. Claude Code proposed effort `low` and the 2048 cap in its plan, and I approved the plan and took the settings as built.
+- **Commits:**
+- **Looking back:**
+
+### D17. One abort budget for the whole Claude call: the timeout per attempt multiplied by the number of attempts
+
+- **When:** day 4
+- **Area:** error handling
+- **Context:** The SDK's timeout (10 s per attempt, one retry) stops when the response headers arrive, and the SDK obeys a `Retry-After` header of any length. The failure-auditor showed that a long `Retry-After`, or a body that stalls after the headers, could keep the GET waiting for minutes.
+- **Options considered:** Keep the SDK's timeout and retries as they are; turn the retries off; one abort signal for the whole call, derived from the settings; a separate budget setting.
+- **Choice:** `AbortSignal.timeout(timeout × (retries + 1))` on every call, 20 s with the defaults. It also ends the sleep before a retry and the read of the body. A call that runs out of it is a `timeout` failure and the keyword matcher answers.
+- **Why:** It bounds the GET at 20 s, keeps the retry for a 5xx or a dropped connection, and adds no setting that could disagree with the other two. Trade-offs: a 429 whose `Retry-After` is longer than the budget is logged `timeout` with no request id, not `rate-limited`, and that header still holds the GET for the whole 20 s before the keywords answer. I accept both.
+- **Agent's role:** The failure-auditor, a Claude Code subagent, found the unbounded wait. Claude Code proposed the budget and built it test-first, with a fault test for each way to spend it, and I took it as built.
+- **Commits:**
+- **Looking back:**
+
 ## Anything else
 
 - D10 was decided in the spec commit 83059a9, before its entry existed, so that commit carries only `Decision: D2`. Every later commit that carries D10 out has the D10 trailer.
 - D15 was decided and carried out in 4c25913, before its entry existed, so that commit has no trailer. The commit that adds this entry carries `Decision: D15`, and every later commit that carries D15 out has it too.
+- D16 and D17 were decided and carried out in 403ad87, before their entries existed, so that commit carries only `Decision: D2`. The commit that adds these entries carries `Decision: D16` and `Decision: D17`, and every later commit that carries them out has the same trailers.
