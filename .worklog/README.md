@@ -36,7 +36,6 @@ Don't squash, rebase or force-push your history, because that removes the link b
 - **Why:** Idiom is scored, and I review Node code faster and more critically than Python, so I can check the agent's output properly in three days. Trade-off: less new-stack learning for me.
 - **Agent's role:** I had Claude read the starter kit and compare both stacks against the scoring rules. I made the call.
 - **Commits:** 53c5c3b
-- **Looking back:**
 
 ### D2. Deterministic core, with the LLM as an optional layer
 
@@ -48,7 +47,6 @@ Don't squash, rebase or force-push your history, because that removes the link b
 - **Why:** All five capabilities work without the API, failures degrade to a labeled baseline instead of an error, and the domain is testable offline. Trade-off: two implementations of the planner interface.
 - **Agent's role:** I had Claude (in chat, during planning) research the brief and propose an architecture. It suggested a deterministic core with the LLM as an optional layer. I accepted it because the app keeps working when the API fails or there's no key. Claude Code implements it from day 1.
 - **Commits:** 49d4b97, 703f178, 83059a9, de86fb6, 5d600df, ffb03fb, 9c7257c
-- **Looking back:**
 
 ### D3. HTTP API first, thin UI last
 
@@ -60,7 +58,6 @@ Don't squash, rebase or force-push your history, because that removes the link b
 - **Why:** The API is testable with app.inject and demoable through Swagger if time runs out; a UI makes the video easier to follow. Svelte over Vue because I'm currently doing a deep dive into Svelte 5 and I'm sure there's much to learn from the generated code. Trade-off: UI polish comes last.
 - **Agent's role:** Claude (chat) proposed an API-first build with a thin Vue UI. I overruled the framework and chose Svelte for learning purposes. Claude Code will build the UI on day 3.
 - **Commits:** 53c5c3b
-- **Looking back:**
 
 ### D4. Keep secrets out of the agent's reach in layers
 
@@ -72,7 +69,6 @@ Don't squash, rebase or force-push your history, because that removes the link b
 - **Why:** Each layer closes a path the others leave open, per Proxify's canary tests. Trade-off: Claude cannot run the app against the real API, so I run live checks myself.
 - **Agent's role:** Claude wrote the settings and hooks from my spec; I reviewed each file and ran the canary test. A Claude Code review pass found gaps in the hooks (unprotected files, fail-open guards); I had them fixed and re-checked.
 - **Commits:** d6c6541, 3830030, 8040c6f, ef8d95c
-- **Looking back:**
 
 ### D5. SQLite via Drizzle for storage
 
@@ -84,7 +80,6 @@ Don't squash, rebase or force-push your history, because that removes the link b
 - **Why:** It works offline with no setup, and reviewers can run and demo it after a plain pnpm install. Schema and queries are typed TypeScript, which suits a stack where idiom is scored. better-sqlite3 is synchronous and :memory: databases need no cleanup, so database tests run in milliseconds. I took better-sqlite3 over node:sqlite by default, mainly for Drizzle support: it has years of production use and good documentation, while node:sqlite is newer and I am not sure how stable it is with the Drizzle version in use. Trade-off: one writer at a time, and a native module to build.
 - **Agent's role:** I specified SQLite with Drizzle in AGENTS.md. I had Claude Code wire it up with better-sqlite3 and check it loads on Node 26 (it does, 13.2.0); it named node:sqlite as the fallback. Nothing was overruled.
 - **Commits:** 4451d8e, de86fb6
-- **Looking back:**
 
 ### D6. One root package, unprefixed routes and an explicit dev proxy
 
@@ -96,7 +91,6 @@ Don't squash, rebase or force-push your history, because that removes the link b
 - **Why:** A UI that only talks to the API over HTTP doesn't need its own package, and one install, one lockfile and one CI pipeline save time. `pnpm run --parallel` was judged unreliable in a single-package repo, so `concurrently` runs both. Trade-off: every route the browser calls must be added to the proxy list by hand.
 - **Agent's role:** Claude proposed all three choices in its plan, including `concurrently` over `pnpm run --parallel`. I accepted its suggestions without changes.
 - **Commits:** 1f22e56
-- **Looking back:**
 
 ### D7. Fastify serves the built UI itself, with no separate client app
 
@@ -108,7 +102,6 @@ Don't squash, rebase or force-push your history, because that removes the link b
 - **Why:** A monorepo with a SvelteKit client broadens scope and complexity, and this task is time-bound. Per-file routes leave no catch-all that could collide with `/docs`. One page with no client routing doesn't need a fallback (Claude's reasoning, which I accepted). Trade-off: the API reads the file list once at start-up, so it must restart after every `pnpm build`.
 - **Agent's role:** Claude proposed `wildcard: false`, the last registration, the warning-only behavior and no fallback. I accepted them without changes. The monorepo with SvelteKit was my own alternative, and I rejected it.
 - **Commits:** 1f22e56
-- **Looking back:**
 
 ### D8. Security headers on the UI files only, through setHeaders
 
@@ -120,7 +113,6 @@ Don't squash, rebase or force-push your history, because that removes the link b
 - **Why:** It adds no dependency, and the strict CSP fits because the built `index.html` has no inline script or style. `/docs` already sends its own CSP from Swagger, so it stays out of this policy. Tests check that the headers are present on UI files and absent from `/health` and `/docs`. Trade-off: API responses stay without these headers until `@fastify/helmet` is added. I haven't checked the page in a browser under this CSP yet.
 - **Agent's role:** Claude raised the missing headers in a code review and proposed the `setHeaders` approach, with the two options above. I accepted it without changes.
 - **Commits:** 1f22e56
-- **Looking back:**
 
 ### D9. The UI parses /health with the API's own Zod schema
 
@@ -132,7 +124,6 @@ Don't squash, rebase or force-push your history, because that removes the link b
 - **Why:** One schema means a change to the response shape fails typecheck or tests in both places, and the hand-written guard that a review flagged is gone. I accepted two trade-offs: Zod ships in the UI bundle (97 kB, 32 kB gzipped), and `web/` now imports from `src/http/schemas/`, which is an exception to "the UI talks to the service only through the HTTP API". The schema file stays free of server code so nothing else leaks into the bundle. A generated client was too much machinery for one endpoint.
 - **Agent's role:** The idiom review flagged the guard as a duplicate contract. I asked for the review findings to be fixed, and Claude's plan moved the schema into `src/http/schemas/`. I approved that plan without changes.
 - **Commits:** 1f22e56
-- **Looking back:**
 
 ### D10. Domain rules: a 0 to 4 level scale, a hand-written prerequisite overlay and fixed effort constants
 
@@ -144,7 +135,6 @@ Don't squash, rebase or force-push your history, because that removes the link b
 - **Why:** Integers compare and subtract, and the five names are labels on the same scale. The data shows parents are not prerequisites (Next.js sits under Node.js but needs React.js), so only written edges may block. Constants keep paths reproducible and testable offline, and the LLM can refine them later. Trade-offs: the hours and discounts are estimates I accepted, not measurements; with 17 edges, most of the 100 skills have no overlay prerequisite.
 - **Agent's role:** I asked Claude Code to list candidate cross-branch prerequisite edges from the real skill IDs and wait for my pick. It proposed 20 candidates with 23 edges between them; I kept 17 edges and dropped 6: OpenAI API -> REST API, FastAPI -> REST API, Microservices -> REST API, Microservices -> Docker, Data Engineering -> Python and Docker -> Linux, using the rule that an edge must be a hard prerequisite. Claude then updated the spec to match the overlay. My plan input fixed the structure (level names, parents as soft edges, a hand-written overlay, ordering and diff fields), while Claude chose the numbers (hours, the two discounts, the 250-hour warning), took the overlay file name from AGENTS.md instead of the plan input, and wrote the rules for the gaps. A subagent reviewed the spec twice and Claude fixed the ambiguities it found; I approved the plan without changes.
 - **Commits:** 83059a9, b21a354, 360cda2, d7b3183, 4759105, 5d600df
-- **Looking back:**
 
 ### D11. Skill graph: a pure builder in the domain, file reading outside it, and its own error for skills.json
 
@@ -156,7 +146,6 @@ Don't squash, rebase or force-push your history, because that removes the link b
 - **Why:** The domain stays free of I/O, so every rule is tested with inline data and no files, and the lint boundary stays as written. JSON imports would fix file paths inside the domain and leave read errors untestable, and the lint rule is config I do not change without asking. A separate error tells you which file to fix. Trade-off: two modules instead of one, and the spec text had to change.
 - **Agent's role:** My instruction said to build the module in `src/domain`. Claude found the lint ban while planning, proposed the split and the new error, and flagged the split as a deviation from "in src/domain". I approved the plan without changes.
 - **Commits:** b21a354, 360cda2, d7b3183, 4759105
-- **Looking back:**
 
 ### D12. Test-first for all new code, with a strict red step
 
@@ -168,7 +157,6 @@ Don't squash, rebase or force-push your history, because that removes the link b
 - **Why:** A test that passes before the code exists proves nothing, so the red output is the evidence that it checks something. Test and code in one commit keep pnpm test green at every commit. A written rule applies the same way in every session, which per-task judgment does not. I rejected a DOM test setup because it adds a dependency and test config for little gain on a thin UI. Trade-off: markup and styling are checked by pnpm typecheck and by eye, not by tests.
 - **Agent's role:** I wrote the rule alone, after Claude Code wrote code before its tests. Claude did not propose or draft it, so nothing was overruled. Claude Code follows it from now on.
 - **Commits:** 2649ad3
-- **Looking back:**
 
 ### D13. Goal mapping and path as two routes, with the no-LLM matching rules specified in docs/domain.md
 
@@ -180,7 +168,6 @@ Don't squash, rebase or force-push your history, because that removes the link b
 - **Why:** Mapping and path stay separate, so the LLM mapper and the LLM personalizer later each replace the fallback of one route, not both behind one request. Matching is deterministic, so it needs no agent design before any LLM call exists, and with nothing under src/agent the failure-auditor has nothing to audit. Trade-off: the path route does not read the stored goal itself, so a client passes the targets it got from the mapping route; docs/agent.md and the fault fetch wait for the LLM work.
 - **Agent's role:** I had Claude plan the learning path. It put both questions to me and recommended the two routes and the domain.md spec; I took both unchanged and approved the plan as written. Claude chose the keyword table, the tie-break order and fast-check for the property test, which I installed.
 - **Commits:** ffb03fb
-- **Looking back:**
 
 ### D14. Progress as a state derived from the profile, with path versions stored as JSON snapshots
 
@@ -192,8 +179,20 @@ Don't squash, rebase or force-push your history, because that removes the link b
 - **Why:** The version list grows only when I post a goal, so a replan is one visible event and example 2 reads as written: two marks, one diff. Marking stays cheap, and the stored hours stay as planned until the next replan. The before-values show what the replan itself changes, and they match what the progress route showed just before it. A version is written once and read whole, and no query looks inside it, so JSON avoids four or five tables; the CHECKs and the parse on read guard its shape. Trade-offs: a discount a finished skill gives its siblings shows only at the next replan, and the stored steps cannot be queried one by one.
 - **Agent's role:** I had Claude plan the progress check. It put the two questions to me with a recommendation each, and I took both unchanged and approved the plan as written. Claude proposed the JSON storage and the four routes (201 when a version is stored, 200 when nothing changed) in that plan, and I approved them with it.
 - **Commits:** 9c7257c
+
+### D15. A failing database close after a failed start-up: throw both errors in one AggregateError
+
+- **When:** day 4
+- **Area:** error handling
+- **Context:** `createService` opens the database before it migrates and builds the app. The catch that closes it after a failed start-up (040f406) let a failing close replace the migration or build error, so the real cause of the failed start was hidden.
+- **Options considered:** Leave it, so the close error replaces the start-up error; log the close error and rethrow the original; throw an `AggregateError` of both.
+- **Choice:** `AggregateError([startUpError, closeError], 'Start-up failed and the database did not close')`, start-up error first. If the close succeeds, the original error is rethrown unchanged.
+- **Why:** Neither error is lost and the start-up error keeps its own stack. No logger exists at that point (the app is not built when the migration or `buildApp` fails), so logging the close error had no clean place. It is the standard JS type for carrying several failures, and `describeStartupError` needed no change because `util.inspect` prints the message and every inner error with its stack. Trade-off: the thrown error is no longer the original, so a caller that checks its type must look inside `errors`.
+- **Agent's role:** Claude raised the gap and two options (an `AggregateError`, or log the close error and rethrow the original) and left the call to me. I chose the `AggregateError` and told it to build it test-first. idiom-reviewer pointed out that the choice belonged in this log.
+- **Commits:**
 - **Looking back:**
 
 ## Anything else
 
 - D10 was decided in the spec commit 83059a9, before its entry existed, so that commit carries only `Decision: D2`. Every later commit that carries D10 out has the D10 trailer.
+- D15 was decided and carried out in 4c25913, before its entry existed, so that commit has no trailer. The commit that adds this entry carries `Decision: D15`, and every later commit that carries D15 out has it too.
