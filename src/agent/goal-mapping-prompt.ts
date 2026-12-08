@@ -26,7 +26,10 @@ export function buildGoalMappingPrompt(
       ...skillGraph.skills.map(({ id, name }) => `${String(id)} ${name}`),
       '',
     ].join('\n'),
-    user: `<goal>\n${escapeForTag(goalText)}\n</goal>`,
+    // A lone surrogate becomes an escape in the JSON body that the API may refuse, and the schema
+    // of the goal text lets one through, so it is replaced here: a refused request counts toward
+    // the circuit breaker and a user could pause the agent for everyone with it.
+    user: `<goal>\n${escapeForTag(goalText.toWellFormed())}\n</goal>`,
   };
 }
 

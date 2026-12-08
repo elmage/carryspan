@@ -10,6 +10,7 @@ import type { Message } from '@anthropic-ai/sdk/resources/messages';
 import type { AgentSettings } from '../config.ts';
 import type { GoalTemplate } from '../domain/goal-templates-file.ts';
 import type { SkillGraph } from '../domain/skill-graph.ts';
+import { FAILURE_POLICY } from './failure-policy.ts';
 import { goalMappingReplySchema, validateGoalMappingReply } from './goal-mapping-reply.ts';
 import { type GoalMappingPrompt, buildGoalMappingPrompt } from './goal-mapping-prompt.ts';
 import type { LlmCall, LlmFailure, LlmPort, LlmResult, LlmVerdict } from './llm-port.ts';
@@ -25,6 +26,20 @@ export interface AnthropicLlmOptions {
 // What a call that got no usable response knows about the model's side of it: nothing.
 const NO_RESPONSE_FIGURES = { inputTokens: null, outputTokens: null, stopReason: null } as const;
 
+// The SDK adds the request id to the message it returns; the type of `Message` does not have it.
+type MessageWithRequestId = Message & { readonly _request_id?: string | null };
+
+// What one attempt came to: a message, or a failure that the adapter knows.
+type Delivery =
+  | { readonly ok: true; readonly message: MessageWithRequestId }
+  | { readonly ok: false; readonly failure: LlmFailure; readonly requestId: string | null };
+
+type CountedDelivery = Delivery & { readonly attempts: number };
+
+// A structural choice and not a setting: the adapter does all the retrying (`maxRetries` in the
+// settings counts its attempts), so the SDK must do none.
+const SDK_RETRIES_OFF = 0;
+
 // The only file that imports the Anthropic SDK (docs/agent.md). It returns every expected failure
 // as a value; an error it does not recognize is a bug and is thrown, so mapGoal logs it as
 // `unexpected` instead of hiding it behind a guessed failure code.
@@ -36,26 +51,26 @@ export function createAnthropicLlm({
 }: AnthropicLlmOptions): LlmPort {
   // The key is passed explicitly: left to itself the client also reads ANTHROPIC_API_KEY and the
   // profile of `ant auth login`, and an empty key must mean the agent is off, not "use whatever
-  // credential this machine has". The timeout is per attempt and stops at the response headers; the
-  // budget below bounds the whole call. The SDK logs the request, goal text included, to the
-  // console when ANTHROPIC_LOG asks for it, so its logger is off: the log line of mapGoal is the
-  // only record of a call.
+  // credential this machine has". The SDK's retries are off: it would also retry a 408, a 409, a
+  // 429 and a timeout, and it obeys a Retry-After of any length, so sendWithRetry retries instead,
+  // by the policy table. The SDK logs the request, goal text included, to the console when
+  // ANTHROPIC_LOG asks for it, so its logger is off: the log line of mapGoal is the only record of
+  // a call.
   const client = new Anthropic({
     apiKey: settings.apiKey,
     timeout: settings.timeoutMilliseconds,
-    maxRetries: settings.maxRetries,
+    maxRetries: SDK_RETRIES_OFF,
     logLevel: 'off',
     fetch,
   });
-  const callBudgetMilliseconds = settings.timeoutMilliseconds * (settings.maxRetries + 1);
   // Built once, so a schema that Zod cannot convert fails at start-up and not on the first request.
   const outputFormat = zodOutputFormat(goalMappingReplySchema);
 
-  // The SDK obeys a Retry-After header however long it is, and its timeout is cleared when the
-  // headers arrive, so a server could keep a GET waiting for minutes. The budget signal ends the
-  // whole call, the sleep before a retry and the read of the body included.
-  async function sendRequest(prompt: GoalMappingPrompt) {
-    const callBudget = AbortSignal.timeout(callBudgetMilliseconds);
+  // One attempt, with a signal of its own. The SDK's timeout is cleared when the response headers
+  // arrive, so a server could keep a GET waiting after them; the signal also ends the read of the
+  // body.
+  async function sendOnce(prompt: GoalMappingPrompt): Promise<Delivery> {
+    const attemptTimeout = AbortSignal.timeout(settings.timeoutMilliseconds);
     try {
       // create, not parse: parse throws on a reply it cannot read before the stop reason can be
       // looked at, and a refusal or a cut-off reply must not look like a broken one.
@@ -67,21 +82,31 @@ export function createAnthropicLlm({
           system: prompt.system,
           messages: [{ role: 'user', content: prompt.user }],
         },
-        { signal: callBudget },
+        { signal: attemptTimeout },
       );
-      return { ok: true as const, message };
+      return { ok: true, message };
     } catch (error) {
-      return { ok: false as const, ...classifyOrRethrow(error, callBudget.aborted) };
+      return { ok: false, ...classifyOrRethrow(error, attemptTimeout.aborted) };
     }
+  }
+
+  // At most maxRetries more attempts, at once, and only after a failure that the policy table
+  // marks as retryable.
+  async function sendWithRetry(prompt: GoalMappingPrompt, attempt = 1): Promise<CountedDelivery> {
+    const delivery = await sendOnce(prompt);
+    const shouldRetry = !delivery.ok && FAILURE_POLICY[delivery.failure].isRetryable;
+    if (shouldRetry && attempt <= settings.maxRetries) return sendWithRetry(prompt, attempt + 1);
+    return { ...delivery, attempts: attempt };
   }
 
   return {
     async mapGoal(goalText: string): Promise<LlmResult> {
       const prompt = buildGoalMappingPrompt(goalText, templates, skillGraph);
       const startedAt = performance.now();
-      const delivery = await sendRequest(prompt);
+      const delivery = await sendWithRetry(prompt);
       const callFacts = {
         model: settings.model,
+        attempts: delivery.attempts,
         latencyMilliseconds: Math.round(performance.now() - startedAt),
       };
 
@@ -131,18 +156,23 @@ function judgeMessage(
 // Returns the failure of an error the adapter knows, and throws any other.
 function classifyOrRethrow(
   error: unknown,
-  isBudgetSpent: boolean,
+  isAttemptTimedOut: boolean,
 ): {
   readonly failure: LlmFailure;
   readonly requestId: string | null;
 } {
-  // A spent budget comes first: it surfaces as an abort of the SDK or as an abort of the body, and
-  // neither is an error of the API. The timeout of one attempt is a kind of connection error, so
-  // it is asked before the connection.
-  if (isBudgetSpent || error instanceof APIConnectionTimeoutError) {
+  // A timed-out attempt comes first: it surfaces as an abort of the SDK or as an abort of the
+  // body, and neither is an error of the API, so the signal decides. The SDK also reads the text
+  // of a connect error and calls it a timeout before the signal has fired, and that error is a kind
+  // of connection error, so it is asked before the connection.
+  if (isAttemptTimedOut || error instanceof APIConnectionTimeoutError) {
     return { failure: 'timeout', requestId: null };
   }
   if (error instanceof APIConnectionError) return { failure: 'connection', requestId: null };
+  // The SDK parses the envelope of a 200 itself, and the message of its SyntaxError quotes the
+  // text it could not read, which is the model's. The error is not passed on: a reply that cannot
+  // be read is a malformed one.
+  if (error instanceof SyntaxError) return { failure: 'invalid-reply', requestId: null };
   if (error instanceof APIError) {
     // instanceof narrows to APIError<any, ...>, so the status is read as unknown on purpose.
     const status: unknown = error.status;

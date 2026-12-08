@@ -5,7 +5,7 @@ import {
   type ZodTypeProvider,
 } from 'fastify-type-provider-zod';
 
-import type { LlmPort } from '../agent/llm-port.ts';
+import type { GoalMappingAgent } from '../agent/map-goal.ts';
 import type { PathVersionRepository } from '../db/path-version-repository.ts';
 import type { SkillProfileRepository } from '../db/skill-profile-repository.ts';
 import type { GoalTemplate } from '../domain/goal-templates-file.ts';
@@ -20,8 +20,9 @@ import { registerWebUi } from './web.ts';
 export interface AppServices {
   readonly skillGraph: SkillGraph;
   readonly goalTemplates: readonly GoalTemplate[];
-  // null when the agent is off (no API key): goal mapping then uses the keyword matcher alone.
-  readonly goalMappingLlm: LlmPort | null;
+  // The LLM and its circuit breaker, one pair for the whole service. null when the agent is off
+  // (no API key): goal mapping then uses the keyword matcher alone.
+  readonly goalMappingAgent: GoalMappingAgent | null;
   readonly skillProfiles: SkillProfileRepository;
   readonly pathVersions: PathVersionRepository;
 }

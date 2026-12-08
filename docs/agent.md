@@ -24,6 +24,7 @@ interface LlmGoalMapping {
 interface LlmCall {
   readonly requestId: string | null;
   readonly model: string;
+  readonly attempts: number;
   readonly latencyMilliseconds: number;
   readonly inputTokens: number | null;
   readonly outputTokens: number | null;
@@ -32,7 +33,7 @@ interface LlmCall {
 ```
 
 - The adapter returns a failure instead of throwing. A port that does throw (a bug) is treated as a failure too (section 4).
-- `call` is always there: the adapter knows the model and the latency even when no response came back (a timeout, a dropped connection). The request id, the token counts and the stop reason are null then.
+- `call` is always there: the adapter knows the model, the number of attempts and the latency even when no response came back (a timeout, a dropped connection). The request id, the token counts and the stop reason are null then. The latency covers every attempt; the request id is the last attempt's. A 200 whose body could not be read has no id either, although the server sent one: the SDK throws before the adapter sees the headers.
 - The model starts from a template and may adjust its targets to the goal text: add a skill the goal names, drop one it does not need, raise or lower a level. The user still accepts or edits the targets before they reach the gap analysis.
 
 ## 2. Reply contract and validator
@@ -58,7 +59,7 @@ A null `templateId` with no targets is a valid reply: the model says nothing fit
 
 ## 3. Configuration
 
-All values live in src/config.ts, never as literals in src/agent.
+All values live in src/config.ts, never as literals in src/agent. The exceptions are the two structural switches of the SDK client, `maxRetries: 0` and `logLevel: 'off'`: they are not settings.
 
 | Setting             | Value                                                | Why                                                                                            |
 | ------------------- | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
@@ -66,23 +67,25 @@ All values live in src/config.ts, never as literals in src/agent.
 | model               | `claude-haiku-5-5`                                   | A classification over 5 templates and 100 skills; Haiku is fast and cheap enough.              |
 | effort              | `low`                                                | No deep reasoning needed; Haiku 5.5 defaults to `medium`.                                      |
 | max tokens          | 2048                                                 | A reply is about 300 tokens. Haiku 5.5 thinks by default, and thinking counts against the cap. |
-| timeout             | 10 seconds per attempt                               | The call sits inside a GET request. It ends when the response headers arrive.                  |
-| retries             | 1                                                    | The SDK retries 408, 409, 429, 5xx, timeouts and dropped connections once.                     |
-| call budget         | timeout × (retries + 1) = 20 seconds                 | The most a GET waits for the agent, whatever the server says. See below.                       |
+| timeout             | 8 seconds per attempt, the body included             | The call sits inside a GET request.                                                            |
+| retries             | 1, by the adapter; the SDK's own retries are off     | Only a dropped connection or a 5xx (529 included) is retried, at once. See below.              |
+| circuit breaker     | 3 consecutive failures, then 60 seconds without calls | A dead API would otherwise cost every request the full wait. See section 4.                   |
 
 - The key is passed to the client explicitly, so an `ant auth login` profile on the machine cannot switch the agent on when the key is empty.
-- The call has a budget: one abort signal for the whole call, the sleep before a retry and the read of the body included. Without it the SDK would obey a `Retry-After` of any length, and its timeout stops at the response headers, so a server could keep the GET waiting for minutes. A call that runs out of budget is a `timeout`.
+- The SDK is created with `maxRetries: 0`, because it would also retry a 408, a 409, a 429 and a timeout, and it obeys a `Retry-After` of any length. The adapter retries itself, once and at once, and only after the failures that section 4 marks as retried: a dropped connection, a 529 and any other 5xx. A timeout is not retried: an API that took 8 seconds once rarely answers faster the second time. A 4xx and a reply the adapter rejects are not retried either: the same request would get the same answer.
+- Each attempt has its own abort signal of the timeout. The SDK's timeout ends when the response headers arrive, so without the signal a body that stalls after the headers could keep the GET waiting. An attempt that runs out of it is a `timeout`.
+- The worst case is the timeout times the attempts, 16 seconds, and only when a 5xx or a dropped connection comes late and the retry then hangs. A timeout on the first attempt ends the call at 8 seconds.
 - The SDK's own logger is off (`logLevel: 'off'`). It can print the request, goal text included, to the console when `ANTHROPIC_LOG` asks for it, and the log line of section 5 is the only record of a call.
 - No temperature, top_p, top_k or forced tool_choice.
 - The key is never logged, never put in a fixture, and never sent anywhere but the SDK client.
 
 ## 4. Failure modes
 
-Every row ends the same way: the keyword matcher answers, the response has `source: 'keywords'`, the status is 200, and one log line records the failure. Each row has a fault-injection test that triggers it through the fault fetch (tests/support/fault-fetch.ts), and `unexpected` has two: a `FakeLlm` that throws, at port level, and a 302 answer through the fault fetch.
+Every row ends the same way: the keyword matcher answers, the response has `source: 'fallback'` and the `fallbackReason` of the policy table below, the status is 200, and one log line records the failure. Each row has a fault-injection test that triggers it through the fault fetch (tests/support/fault-fetch.ts), and `unexpected` has three: a `FakeLlm` that throws, at port level, and through the fault fetch a 302 answer and a 200 labelled `text/html`.
 
 | Failure            | What happened                                                    | Trigger in the test                     |
 | ------------------ | ---------------------------------------------------------------- | --------------------------------------- |
-| `timeout`          | No answer within the timeout, or the call ran out of its budget: a long `Retry-After`, or a body that stalls after the headers. | A fetch that hangs until it is aborted; a 429 with a long `retry-after-ms`; a 200 whose body never arrives. |
+| `timeout`          | An attempt got no complete answer within the timeout: no headers, or a body that stalls after them. | A fetch that hangs until it is aborted; a 200 whose body never arrives. |
 | `connection`       | The connection dropped or never opened.                          | A fetch that rejects.                   |
 | `rate-limited`     | HTTP 429.                                                        | A 429 answer with a request id.         |
 | `overloaded`       | HTTP 529, the overloaded error.                                  | A 529 answer with a request id.         |
@@ -91,31 +94,66 @@ Every row ends the same way: the keyword matcher answers, the response has `sour
 | `bad-request`      | Any other 4xx: the request itself was refused.                   | A 400 answer.                           |
 | `refusal`          | `stop_reason` is `refusal`.                                      | A canned message with that stop reason. |
 | `max-tokens`       | `stop_reason` is `max_tokens`: the reply is cut off.             | A canned message with that stop reason. |
-| `invalid-reply`    | The reply is not JSON, breaks the schema, or repeats a skill id. Also any stop reason but `end_turn`, `refusal` and `max_tokens`, such as `pause_turn`. | A canned message with a broken body, or with that stop reason. |
+| `invalid-reply`    | The reply is not JSON, breaks the schema, or repeats a skill id. Also a response labelled JSON whose body does not parse, and any stop reason but `end_turn`, `refusal` and `max_tokens`, such as `pause_turn`. | A canned message with a broken body, a garbled body, or that stop reason. |
 | `unknown-template` | The template id is not in data/goal-templates.json.              | A canned, well-formed reply.            |
 | `unknown-skill`    | A target skill id is not in data/skills.json.                    | A canned, well-formed reply.            |
-| `unexpected`       | The port threw instead of returning, or the adapter met an error that no row names (a 3xx, say). | A `FakeLlm` that throws; a 302 answer.  |
+| `unexpected`       | The port threw instead of returning, or the adapter met an error that no row names (a 3xx, say, or a 200 that is not labelled JSON, such as a page from a proxy: the SDK hands over its text and the adapter finds no message in it). | A `FakeLlm` that throws; a 302 answer; a 200 labelled `text/html`. |
 
 `stop_reason` is checked before the reply text is read. A stop reason other than `end_turn` is a failure and the content is not used, even when it is a valid reply.
 
 The adapter calls `messages.create` with `zodOutputFormat(schema)` as the output format and parses the text itself. It does not call `messages.parse`: that throws `Failed to parse structured output` on a text it cannot read, before the stop reason can be looked at, so a refusal or a cut-off reply would be reported as a broken one.
 
-Failures are told apart by HTTP status (429, 529, 401 and 403, other 5xx, other 4xx) and by the SDK's connection and timeout errors, the timeout first because it is a kind of connection error. An error that is none of these is a bug: the adapter throws it and `mapGoal` logs it as `unexpected`.
+Failures are told apart by HTTP status (429, 529, 401 and 403, other 5xx, other 4xx) and by the SDK's own errors. The order matters: a timeout is recognised first, either because the attempt's abort signal fired or because the SDK raised its timeout error (a connect timeout, say), since the SDK's timeout error is a kind of connection error and would otherwise be retried as one. Then any other connection error, then a `SyntaxError` (the SDK could not parse a body that is not JSON: `invalid-reply`), then the status. An error that is none of these is a bug: the adapter throws it and `mapGoal` logs it as `unexpected`. That line holds `err` and no call facts, because a thrown error carries none; the `unexpected` error is the one place a real error object is logged, so nothing that can quote the model's text may be thrown past the adapter.
 
-A spent call budget outranks the HTTP status, so there is a trade-off: a 429 whose `Retry-After` is longer than the budget is logged as `timeout` with a null `requestId`, not as `rate-limited`, and a rate-limiting server looks like a slow one in the log. The same header also keeps the GET waiting for the whole budget (20 seconds with the defaults) before the keyword answer comes. Both are accepted: the alternative is to obey a wait of any length.
+The goal text is made well-formed before it goes into the prompt (`toWellFormed`): a lone surrogate would be sent as a JSON escape that the API can refuse with a 400, and a refused request counts toward the breaker, so one user could otherwise pause the agent for everybody.
+
+### What each failure does
+
+One table in src/agent/failure-policy.ts holds these three columns for every code; its type makes it list every code. The log line keeps the exact code as `outcome`; the response carries only the coarser `fallbackReason`.
+
+| Outcome                                          | `fallbackReason` | Retried | Counts toward the breaker |
+| ------------------------------------------------ | ---------------- | ------- | ------------------------- |
+| `timeout`                                        | `timeout`        | no      | yes                       |
+| `connection`, `overloaded`, `server-error`       | `unavailable`    | yes     | yes                       |
+| `rate-limited`, `auth`, `bad-request`            | `unavailable`    | no      | yes                       |
+| `refusal`                                        | `refusal`        | no      | no: it resets the count   |
+| `max-tokens`, `invalid-reply`                    | `malformed`      | no      | no: it resets the count   |
+| `unknown-template`, `unknown-skill`              | `unknown_id`     | no      | no: it resets the count   |
+| `unexpected`                                     | `unavailable`    | no      | yes                       |
+| `circuit-open`: the breaker is open, no call     | `circuit_open`   | no call | no call                   |
+| the agent is off: no key                         | `no_key`         | no call | no call                   |
+
+### Circuit breaker
+
+The breaker lives in memory, one per process, shared by every request.
+
+- After 3 consecutive failures that count, `mapGoal` skips the LLM for 60 seconds: it makes no call, answers from the keyword matcher with `circuit_open`, and writes one `circuit-open` line.
+- Only a failure of the API or the network counts. A reply that arrived (a refusal, a reply the validator rejects) shows that the API is up, so it resets the count like a success. Otherwise three goals that the model refuses, which any user can type, would switch the agent off for every user.
+- A success, or a reply that arrived, closes the breaker at once, also during the pause: it can only come from a call that was already in flight when the breaker opened, and it shows that the API is back.
+- Once the 60 seconds are over, calls go through again. One failure that counts opens the breaker again at once; a success closes it, and 3 new failures are needed to open it.
+- A failure that arrives while the breaker is open, from a call that was already in flight, does not extend the pause: the 60 seconds count from the moment the breaker opened.
+- The pause is measured on the monotonic clock (`performance.now`), so a change of the system time cannot shorten or stretch it. Tests pass their own clock.
+- Requests that run at the moment the pause ends may all go through together. A simple breaker accepts that: there is no single probe call (half-open state).
+- The eval runner calls the port directly and has no breaker: a pause would hide exactly the failures the evals look for.
 
 ## 5. The log line
 
-One line per call that reaches the LLM, written through the request logger, at `info` for a success and `warn` for a failure. Fields: `requestId`, `model`, `latencyMilliseconds`, `inputTokens`, `outputTokens`, `stopReason`, `outcome`. `outcome` is `success`, one of the failure codes above, or `unexpected`. Fields that are not known (no response came back) are null. An `unexpected` line, from a port that threw, has only `outcome` and `err`, because nothing is known about the call. The goal text, the prompt and the key never appear.
+One line per call that reaches the LLM, written through the request logger, at `info` for a success and `warn` for a failure. Fields: `requestId`, `model`, `attempts`, `latencyMilliseconds`, `inputTokens`, `outputTokens`, `stopReason`, `outcome`. `outcome` is `success`, one of the failure codes above, or `unexpected`. Fields that are not known (no response came back) are null. An `unexpected` line, from a port that threw, has only `outcome` and `err`, because nothing is known about the call. The goal text, the prompt and the key never appear.
+
+A request that the open breaker keeps from the LLM writes one `info` line with only `outcome: 'circuit-open'`: there was no call to describe.
 
 With the agent off, nothing is logged per request: the one line at start-up says whether the agent is on or off.
 
+No log line and no response holds text from the model that the validator did not accept. A rejected reply is dropped whole, and so is the `SyntaxError` of a reply that is not JSON, because V8 quotes the text it could not parse in that error's message. `err` appears only on an `unexpected` line, and no model text may reach it. The adapter makes sure of that in three places: the validator cannot throw (it uses `safeParse`, and a schema or id error is `invalid-reply` or an unknown id), the one parse of the model's text is wrapped and its error dropped, and the `SyntaxError` of the SDK's own body parse is caught with the attempt's other errors and becomes `invalid-reply` too. The canary tests pin this: a reply, or a garbled body, that holds a marker string must leave no trace of it in the response or in any log line, errors included.
+
 ## 6. What the user sees
 
-`GET /skill-profiles/:id/goal-mapping` answers 200 whatever the LLM does (a bad profile id is still 400 or 404), with `{ templateId, targets, rationale, source }`:
+`GET /skill-profiles/:id/goal-mapping` answers 200 whatever the LLM does (a bad profile id is still 400 or 404). The body has `source` as its discriminator:
 
-- `source: 'agent'`: the answer of the LLM, with its one-sentence `rationale`.
-- `source: 'keywords'`: the answer of the keyword matcher, with `rationale: null`. The UI can label this as the baseline answer.
+- `{ templateId, targets, rationale, source: 'agent' }`: the answer of the LLM, with its one-sentence `rationale`.
+- `{ templateId, targets, rationale: null, source: 'fallback', fallbackReason }`: the answer of the keyword matcher, exactly what `mapGoalByTemplate` returns on its own, and why it answered: `no_key`, `timeout`, `malformed`, `refusal`, `unknown_id`, `unavailable` or `circuit_open` (section 4). The UI can label this as the baseline answer.
+
+The agent's answer is built from the validated fields only: `templateId`, `rationale`, and each target's `skillId` and `level`. Nothing else the port returns reaches the response.
 
 The route stores nothing and its status never depends on the LLM.
 

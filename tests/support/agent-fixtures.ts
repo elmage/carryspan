@@ -7,8 +7,10 @@ export const AGENT_SETTINGS: AgentSettings = {
   model: 'claude-haiku-5-5',
   effort: 'low',
   maxTokens: 2048,
-  timeoutMilliseconds: 10_000,
+  timeoutMilliseconds: 8_000,
   maxRetries: 1,
+  circuitFailureThreshold: 3,
+  circuitOpenMilliseconds: 60_000,
 };
 
 // A valid mapping to a template that the keywords of the goals in the agent tests do not pick, so

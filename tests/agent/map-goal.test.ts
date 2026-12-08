@@ -1,65 +1,139 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { LLM_FAILURES, type LlmPort } from '../../src/agent/llm-port.ts';
-import { mapGoal } from '../../src/agent/map-goal.ts';
+import { createCircuitBreaker } from '../../src/agent/circuit-breaker.ts';
+import { LLM_FAILURES, type LlmFailure, type LlmPort } from '../../src/agent/llm-port.ts';
+import { type GoalMappingAgent, mapGoal } from '../../src/agent/map-goal.ts';
+import { FALLBACK_REASONS, type FallbackReason } from '../../src/domain/fallback-reasons.ts';
+import type { SkillProfile } from '../../src/domain/skill-profile.ts';
 import { mapGoalByTemplate } from '../../src/domain/template-goal-mapping.ts';
 import { loadGoalTemplates } from '../../src/load-goal-templates.ts';
 import { loadSkillGraph } from '../../src/load-skill-graph.ts';
-import { FULLSTACK_TYPESCRIPT_MAPPING } from '../support/agent-fixtures.ts';
+import { AGENT_SETTINGS, FULLSTACK_TYPESCRIPT_MAPPING } from '../support/agent-fixtures.ts';
 import { FAKE_FAILED_CALL, FAKE_SUCCESS_CALL, createFakeLlm } from '../support/fake-llm.ts';
+import { type ManualClock, createManualClock } from '../support/manual-clock.ts';
 import { createRecordingLog } from '../support/recording-log.ts';
+
+type Goal = SkillProfile['goal'];
 
 const templates = loadGoalTemplates(loadSkillGraph());
 
-const RAG_GOAL = { type: 'role', text: 'AI engineer building RAG apps' } as const;
-const UNMATCHED_GOAL = { type: 'role', text: 'Professional ballet dancer' } as const;
+const RAG_GOAL: Goal = { type: 'role', text: 'AI engineer building RAG apps' };
+const UNMATCHED_GOAL: Goal = { type: 'role', text: 'Professional ballet dancer' };
+const STACK_GOAL: Goal = { type: 'stack', text: 'TypeScript full stack developer' };
 
-function keywordAnswerFor(goal: typeof RAG_GOAL) {
-  return { ...mapGoalByTemplate(goal, templates), rationale: null, source: 'keywords' };
+const FALLBACK_MESSAGE = 'goal mapped by keywords after the agent failed';
+const PAUSED_MESSAGE = 'goal mapped by keywords while the agent is paused';
+
+// Text a model could have written: it must never reach an answer or a log line.
+const CANARY = 'CANARY-model-text-7f3a';
+
+// The reason the response gives for each failure the port returns (docs/agent.md section 4).
+const REASON_OF_FAILURE: readonly (readonly [LlmFailure, FallbackReason])[] = [
+  ['timeout', 'timeout'],
+  ['invalid-reply', 'malformed'],
+  ['max-tokens', 'malformed'],
+  ['refusal', 'refusal'],
+  ['unknown-template', 'unknown_id'],
+  ['unknown-skill', 'unknown_id'],
+  ['connection', 'unavailable'],
+  ['rate-limited', 'unavailable'],
+  ['overloaded', 'unavailable'],
+  ['server-error', 'unavailable'],
+  ['auth', 'unavailable'],
+  ['bad-request', 'unavailable'],
+];
+
+const FAILURES_THAT_COUNT: readonly LlmFailure[] = [
+  'timeout',
+  'connection',
+  'rate-limited',
+  'overloaded',
+  'server-error',
+  'auth',
+  'bad-request',
+];
+const REPLIES_THAT_ARRIVED: readonly LlmFailure[] = [
+  'refusal',
+  'invalid-reply',
+  'max-tokens',
+  'unknown-template',
+  'unknown-skill',
+];
+
+function createAgent(llm: LlmPort, clock: ManualClock = createManualClock()): GoalMappingAgent {
+  return { llm, breaker: createCircuitBreaker(AGENT_SETTINGS, clock.now) };
+}
+
+// An agent whose breaker is already open; its LLM would answer, so an answer from it would show.
+function createPausedAgent(): GoalMappingAgent {
+  const agent = createAgent(createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING }));
+  for (let failure = 0; failure < AGENT_SETTINGS.circuitFailureThreshold; failure += 1) {
+    agent.breaker.recordFailure();
+  }
+  return agent;
+}
+
+function fallbackAnswerFor(goal: Goal, fallbackReason: FallbackReason) {
+  return {
+    ...mapGoalByTemplate(goal, templates),
+    rationale: null,
+    source: 'fallback',
+    fallbackReason,
+  };
+}
+
+// Maps the goal through the same agent, one call after the other, so its breaker sees each one.
+async function mapGoalTimes(agent: GoalMappingAgent, times: number): Promise<void> {
+  for (let call = 0; call < times; call += 1) {
+    await mapGoal(RAG_GOAL, { agent, templates }, createRecordingLog());
+  }
 }
 
 describe('mapGoal', () => {
-  describe('with the agent off (no LLM)', () => {
-    it('answers with the keyword matcher and no rationale', async () => {
-      const log = createRecordingLog();
+  describe('with the agent off (no key)', () => {
+    it('answers with the keyword matcher and the reason no_key', async () => {
+      const answer = await mapGoal(RAG_GOAL, { agent: null, templates }, createRecordingLog());
 
-      const answer = await mapGoal(RAG_GOAL, { llm: null, templates }, log);
-
-      expect(answer).toEqual({
-        ...mapGoalByTemplate(RAG_GOAL, templates),
-        rationale: null,
-        source: 'keywords',
-      });
+      expect(answer).toStrictEqual(fallbackAnswerFor(RAG_GOAL, 'no_key'));
       expect(answer.templateId).toBe('ai-engineer-rag');
     });
 
     it('answers with no template when no keyword matches, like the matcher', async () => {
-      const answer = await mapGoal(UNMATCHED_GOAL, { llm: null, templates }, createRecordingLog());
+      const answer = await mapGoal(
+        UNMATCHED_GOAL,
+        { agent: null, templates },
+        createRecordingLog(),
+      );
 
-      expect(answer).toEqual({
+      expect(answer).toStrictEqual({
         templateId: null,
         targets: [],
         rationale: null,
-        source: 'keywords',
+        source: 'fallback',
+        fallbackReason: 'no_key',
       });
     });
 
     it('logs nothing per request', async () => {
       const log = createRecordingLog();
 
-      await mapGoal(RAG_GOAL, { llm: null, templates }, log);
+      await mapGoal(RAG_GOAL, { agent: null, templates }, log);
 
       expect(log.lines).toEqual([]);
     });
   });
 
   describe('with an LLM', () => {
-    it('answers with the mapping of the agent and its rationale', async () => {
+    it('answers with the mapping of the agent and its rationale, and no fallback reason', async () => {
       const llm = createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING });
 
-      const answer = await mapGoal(RAG_GOAL, { llm, templates }, createRecordingLog());
+      const answer = await mapGoal(
+        RAG_GOAL,
+        { agent: createAgent(llm), templates },
+        createRecordingLog(),
+      );
 
-      expect(answer).toEqual({ ...FULLSTACK_TYPESCRIPT_MAPPING, source: 'agent' });
+      expect(answer).toStrictEqual({ ...FULLSTACK_TYPESCRIPT_MAPPING, source: 'agent' });
       expect(llm.goalTexts).toEqual([RAG_GOAL.text]);
     });
 
@@ -67,7 +141,7 @@ describe('mapGoal', () => {
       const log = createRecordingLog();
       const llm = createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING });
 
-      await mapGoal(RAG_GOAL, { llm, templates }, log);
+      await mapGoal(RAG_GOAL, { agent: createAgent(llm), templates }, log);
 
       expect(log.lines).toEqual([
         {
@@ -78,23 +152,32 @@ describe('mapGoal', () => {
       ]);
     });
 
-    it.each(LLM_FAILURES)('falls back to the keyword matcher after %s', async (failure) => {
-      const log = createRecordingLog();
-      const llm = createFakeLlm({ failure });
-
-      const answer = await mapGoal(RAG_GOAL, { llm, templates }, log);
-
-      expect(answer).toEqual(keywordAnswerFor(RAG_GOAL));
-      expect(log.lines).toEqual([
-        {
-          level: 'warn',
-          message: 'goal mapped by keywords after the agent failed',
-          fields: { ...FAKE_FAILED_CALL, outcome: failure },
-        },
-      ]);
+    it('has a reason for every failure the port can return', () => {
+      expect(REASON_OF_FAILURE.map(([failure]) => failure).toSorted()).toEqual(
+        [...LLM_FAILURES].toSorted(),
+      );
     });
 
-    it('falls back to the keyword matcher when the port throws before it returns a promise', async () => {
+    it.each(REASON_OF_FAILURE)(
+      'falls back to the keyword matcher after %s, with the reason %s',
+      async (failure, reason) => {
+        const log = createRecordingLog();
+        const llm = createFakeLlm({ failure });
+
+        const answer = await mapGoal(RAG_GOAL, { agent: createAgent(llm), templates }, log);
+
+        expect(answer).toStrictEqual(fallbackAnswerFor(RAG_GOAL, reason));
+        expect(log.lines).toEqual([
+          {
+            level: 'warn',
+            message: FALLBACK_MESSAGE,
+            fields: { ...FAKE_FAILED_CALL, outcome: failure },
+          },
+        ]);
+      },
+    );
+
+    it('falls back with the reason unavailable when the port throws before it returns a promise', async () => {
       const log = createRecordingLog();
       const thrown = new TypeError('thrown before any promise exists');
       const llm: LlmPort = {
@@ -103,30 +186,30 @@ describe('mapGoal', () => {
         }),
       };
 
-      const answer = await mapGoal(RAG_GOAL, { llm, templates }, log);
+      const answer = await mapGoal(RAG_GOAL, { agent: createAgent(llm), templates }, log);
 
-      expect(answer).toEqual(keywordAnswerFor(RAG_GOAL));
+      expect(answer).toStrictEqual(fallbackAnswerFor(RAG_GOAL, 'unavailable'));
       expect(log.lines).toEqual([
         {
           level: 'warn',
-          message: 'goal mapped by keywords after the agent failed',
+          message: FALLBACK_MESSAGE,
           fields: { outcome: 'unexpected', err: thrown },
         },
       ]);
     });
 
-    it('falls back to the keyword matcher when the port throws', async () => {
+    it('falls back with the reason unavailable when the port throws', async () => {
       const log = createRecordingLog();
       const thrown = new Error('the port is broken');
       const llm = createFakeLlm({ throws: thrown });
 
-      const answer = await mapGoal(RAG_GOAL, { llm, templates }, log);
+      const answer = await mapGoal(RAG_GOAL, { agent: createAgent(llm), templates }, log);
 
-      expect(answer).toEqual(keywordAnswerFor(RAG_GOAL));
+      expect(answer).toStrictEqual(fallbackAnswerFor(RAG_GOAL, 'unavailable'));
       expect(log.lines).toEqual([
         {
           level: 'warn',
-          message: 'goal mapped by keywords after the agent failed',
+          message: FALLBACK_MESSAGE,
           fields: { outcome: 'unexpected', err: thrown },
         },
       ]);
@@ -138,9 +221,176 @@ describe('mapGoal', () => {
     ] as const)('never logs the goal text after %s', async (_description, behavior) => {
       const log = createRecordingLog();
 
-      await mapGoal(RAG_GOAL, { llm: createFakeLlm(behavior), templates }, log);
+      await mapGoal(RAG_GOAL, { agent: createAgent(createFakeLlm(behavior)), templates }, log);
 
       expect(JSON.stringify(log.lines)).not.toContain(RAG_GOAL.text);
     });
+
+    it('builds the answer of the agent from the validated fields only', async () => {
+      const mappingWithExtraFields = {
+        ...FULLSTACK_TYPESCRIPT_MAPPING,
+        rawText: CANARY,
+        targets: FULLSTACK_TYPESCRIPT_MAPPING.targets.map((target) => ({
+          ...target,
+          note: CANARY,
+        })),
+      };
+      const log = createRecordingLog();
+      const llm = createFakeLlm({ mapping: mappingWithExtraFields });
+
+      const answer = await mapGoal(RAG_GOAL, { agent: createAgent(llm), templates }, log);
+
+      expect(answer).toStrictEqual({ ...FULLSTACK_TYPESCRIPT_MAPPING, source: 'agent' });
+      expect(JSON.stringify({ answer, lines: log.lines })).not.toContain(CANARY);
+    });
+  });
+
+  describe('the circuit breaker', () => {
+    const THRESHOLD = AGENT_SETTINGS.circuitFailureThreshold;
+
+    it.each(FAILURES_THAT_COUNT)(
+      'answers circuit_open without calling the LLM after the threshold of %s failures in a row',
+      async (failure) => {
+        const llm = createFakeLlm({ failure });
+        const agent = createAgent(llm);
+        await mapGoalTimes(agent, THRESHOLD);
+        const log = createRecordingLog();
+
+        const answer = await mapGoal(RAG_GOAL, { agent, templates }, log);
+
+        expect(answer).toStrictEqual(fallbackAnswerFor(RAG_GOAL, 'circuit_open'));
+        expect(llm.goalTexts).toHaveLength(THRESHOLD);
+        expect(log.lines).toEqual([
+          { level: 'info', message: PAUSED_MESSAGE, fields: { outcome: 'circuit-open' } },
+        ]);
+      },
+    );
+
+    it('counts a port that throws toward the breaker', async () => {
+      const llm = createFakeLlm({ throws: new Error('the port is broken') });
+      const agent = createAgent(llm);
+      await mapGoalTimes(agent, THRESHOLD);
+
+      const answer = await mapGoal(RAG_GOAL, { agent, templates }, createRecordingLog());
+
+      expect(answer).toStrictEqual(fallbackAnswerFor(RAG_GOAL, 'circuit_open'));
+      expect(llm.goalTexts).toHaveLength(THRESHOLD);
+    });
+
+    it.each(REPLIES_THAT_ARRIVED)(
+      'keeps calling the LLM after any number of %s replies: the API is up',
+      async (failure) => {
+        const llm = createFakeLlm({ failure });
+
+        await mapGoalTimes(createAgent(llm), 5);
+
+        expect(llm.goalTexts).toHaveLength(5);
+      },
+    );
+
+    // The two sequences below are written for a threshold of 3: two failures, a reset, two more.
+    it('starts the count again after a reply that arrived', async () => {
+      const llm = createFakeLlm(
+        { failure: 'timeout' },
+        { failure: 'timeout' },
+        { failure: 'refusal' },
+        { failure: 'timeout' },
+        { failure: 'timeout' },
+      );
+
+      await mapGoalTimes(createAgent(llm), 6);
+
+      expect(llm.goalTexts).toHaveLength(6);
+    });
+
+    it('starts the count again after a success', async () => {
+      const llm = createFakeLlm(
+        { failure: 'timeout' },
+        { failure: 'timeout' },
+        { mapping: FULLSTACK_TYPESCRIPT_MAPPING },
+        { failure: 'timeout' },
+        { failure: 'timeout' },
+      );
+
+      await mapGoalTimes(createAgent(llm), 6);
+
+      expect(llm.goalTexts).toHaveLength(6);
+    });
+
+    it('calls the LLM again once the pause is over, and answers from it', async () => {
+      const clock = createManualClock();
+      const llm = createFakeLlm(
+        { failure: 'timeout' },
+        { failure: 'timeout' },
+        { failure: 'timeout' },
+        { mapping: FULLSTACK_TYPESCRIPT_MAPPING },
+      );
+      const agent = createAgent(llm, clock);
+      await mapGoalTimes(agent, THRESHOLD);
+
+      clock.advance(AGENT_SETTINGS.circuitOpenMilliseconds - 1);
+      const answerDuringThePause = await mapGoal(
+        RAG_GOAL,
+        { agent, templates },
+        createRecordingLog(),
+      );
+      clock.advance(1);
+      const answerAfterThePause = await mapGoal(
+        RAG_GOAL,
+        { agent, templates },
+        createRecordingLog(),
+      );
+
+      expect(answerDuringThePause).toStrictEqual(fallbackAnswerFor(RAG_GOAL, 'circuit_open'));
+      expect(answerAfterThePause).toStrictEqual({
+        ...FULLSTACK_TYPESCRIPT_MAPPING,
+        source: 'agent',
+      });
+      expect(llm.goalTexts).toHaveLength(4);
+    });
+  });
+
+  describe('the fallback answer', () => {
+    // One way to reach each reason. The paused agent's LLM would answer, so a call would show.
+    const AGENT_FOR_REASON: readonly (readonly [FallbackReason, () => GoalMappingAgent | null])[] =
+      [
+        ['no_key', () => null],
+        ['timeout', () => createAgent(createFakeLlm({ failure: 'timeout' }))],
+        ['malformed', () => createAgent(createFakeLlm({ failure: 'invalid-reply' }))],
+        ['refusal', () => createAgent(createFakeLlm({ failure: 'refusal' }))],
+        ['unknown_id', () => createAgent(createFakeLlm({ failure: 'unknown-skill' }))],
+        ['unavailable', () => createAgent(createFakeLlm({ throws: new Error('broken') }))],
+        ['circuit_open', createPausedAgent],
+      ];
+    const CASES = AGENT_FOR_REASON.flatMap(([reason, createAgentFor]) =>
+      [RAG_GOAL, UNMATCHED_GOAL, STACK_GOAL].map(
+        (goal) => [reason, goal.text, goal, createAgentFor] as const,
+      ),
+    );
+
+    it('is reached for every fallback reason', () => {
+      expect(AGENT_FOR_REASON.map(([reason]) => reason).toSorted()).toEqual(
+        [...FALLBACK_REASONS].toSorted(),
+      );
+    });
+
+    it.each(CASES)(
+      'is what the keyword matcher returns on its own, after %s, for "%s"',
+      async (reason, _goalText, goal, createAgentFor) => {
+        const answer = await mapGoal(
+          goal,
+          { agent: createAgentFor(), templates },
+          createRecordingLog(),
+        );
+
+        const { templateId, targets, ...provenance } = answer;
+        expect({ templateId, targets }).toStrictEqual(mapGoalByTemplate(goal, templates));
+        expect(provenance).toStrictEqual({
+          rationale: null,
+          source: 'fallback',
+          fallbackReason: reason,
+        });
+      },
+    );
   });
 });

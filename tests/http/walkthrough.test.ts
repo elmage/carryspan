@@ -95,7 +95,8 @@ async function gapAnalysisStep(app: App, id: number): Promise<GoalSkills> {
     templateId: 'ai-engineer-rag',
     targets: AI_ENGINEER_RAG_TARGETS,
     rationale: null,
-    source: 'keywords',
+    source: 'fallback',
+    fallbackReason: 'no_key',
   });
   const mapped: GoalSkills = { targets: mapping.targets, excludedSkillIds: [] };
 

@@ -1,14 +1,31 @@
 import { createAnthropicLlm } from './agent/anthropic-llm.ts';
-import type { Config } from './config.ts';
+import { createCircuitBreaker } from './agent/circuit-breaker.ts';
+import type { GoalMappingAgent } from './agent/map-goal.ts';
+import type { AgentSettings, Config } from './config.ts';
 import { openDatabase } from './db/client.ts';
 import { migrateDatabase } from './db/migrate.ts';
 import { createPathVersionRepository } from './db/path-version-repository.ts';
 import { createSkillProfileRepository } from './db/skill-profile-repository.ts';
+import type { GoalTemplate } from './domain/goal-templates-file.ts';
+import type { SkillGraph } from './domain/skill-graph.ts';
 import { type App, type ServerOptions, buildApp } from './http/app.ts';
 import { DOCS_ROUTE_PREFIX } from './http/docs.ts';
 import { DEFAULT_WEB_ROOT } from './http/web.ts';
 import { loadGoalTemplates } from './load-goal-templates.ts';
 import { loadSkillGraph } from './load-skill-graph.ts';
+
+// The LLM and the circuit breaker that guards it. The breaker lives as long as the service, so
+// every request shares it: it counts the failures of the API, not of one user.
+function createGoalMappingAgent(
+  settings: AgentSettings,
+  templates: readonly GoalTemplate[],
+  skillGraph: SkillGraph,
+): GoalMappingAgent {
+  return {
+    llm: createAnthropicLlm({ settings, templates, skillGraph }),
+    breaker: createCircuitBreaker(settings),
+  };
+}
 
 // Closes the database after a failed start-up and returns the error to throw. When the close
 // fails too, both errors travel in an AggregateError so the close failure does not hide the
@@ -44,21 +61,17 @@ export async function createService(
   try {
     // Migrations run before the server listens, so a request never meets a missing table.
     migrateDatabase(db);
-    const goalMappingLlm =
+    const goalMappingAgent =
       config.agent === null
         ? null
-        : createAnthropicLlm({
-            settings: config.agent,
-            templates: goalTemplates,
-            skillGraph,
-          });
+        : createGoalMappingAgent(config.agent, goalTemplates, skillGraph);
     const app = await buildApp({
       logger,
       webRoot,
       services: {
         skillGraph,
         goalTemplates,
-        goalMappingLlm,
+        goalMappingAgent,
         skillProfiles: createSkillProfileRepository(db),
         pathVersions: createPathVersionRepository(db),
       },

@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { createCircuitBreaker } from '../../../src/agent/circuit-breaker.ts';
+import type { LlmFailure } from '../../../src/agent/llm-port.ts';
 import type { GoalMappingAnswer } from '../../../src/agent/map-goal.ts';
+import type { FallbackReason } from '../../../src/domain/fallback-reasons.ts';
 import type { SkillProfile } from '../../../src/domain/skill-profile.ts';
 import type { App, AppServices, ServerOptions } from '../../../src/http/app.ts';
-import { FULLSTACK_TYPESCRIPT_MAPPING } from '../../support/agent-fixtures.ts';
+import { AGENT_SETTINGS, FULLSTACK_TYPESCRIPT_MAPPING } from '../../support/agent-fixtures.ts';
 import { buildTestApp } from '../../support/build-test-app.ts';
 import type { ErrorBody } from '../../support/error-body.ts';
 import { type FakeLlm, createFakeLlm } from '../../support/fake-llm.ts';
@@ -56,7 +59,8 @@ describe('goal mapping routes', () => {
         templateId: 'ai-engineer-rag',
         targets: AI_ENGINEER_RAG_TARGETS,
         rationale: null,
-        source: 'keywords',
+        source: 'fallback',
+        fallbackReason: 'no_key',
       });
     });
 
@@ -85,29 +89,35 @@ describe('goal mapping routes', () => {
         templateId: null,
         targets: [],
         rationale: null,
-        source: 'keywords',
+        source: 'fallback',
+        fallbackReason: 'no_key',
       });
     });
 
     describe('with an LLM configured', () => {
       const RAG_GOAL_TEXT = 'AI engineer building RAG apps';
-      const KEYWORD_ANSWER: GoalMappingAnswer = {
+      const keywordAnswer = (fallbackReason: FallbackReason): GoalMappingAnswer => ({
         templateId: 'ai-engineer-rag',
         targets: AI_ENGINEER_RAG_TARGETS,
         rationale: null,
-        source: 'keywords',
-      };
+        source: 'fallback',
+        fallbackReason,
+      });
 
-      const withLlm =
+      // One breaker per service, as createService builds it: the requests of an app share it.
+      const withAgent =
         (llm: FakeLlm) =>
-        (services: AppServices): AppServices => ({ ...services, goalMappingLlm: llm });
+        (services: AppServices): AppServices => ({
+          ...services,
+          goalMappingAgent: { llm, breaker: createCircuitBreaker(AGENT_SETTINGS) },
+        });
 
       const createRagProfile = (app: App) =>
         createProfile(app, profileWithGoal('role', RAG_GOAL_TEXT));
 
-      it('answers with the mapping of the agent and its rationale', async () => {
+      it('answers with the mapping of the agent and its rationale, and no fallback reason', async () => {
         const llm = createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING });
-        const app = await build(withLlm(llm));
+        const app = await build(withAgent(llm));
 
         const response = await mapGoal(app, await createRagProfile(app));
 
@@ -116,32 +126,56 @@ describe('goal mapping routes', () => {
           ...FULLSTACK_TYPESCRIPT_MAPPING,
           source: 'agent',
         });
+        expect(response.json()).not.toHaveProperty('fallbackReason');
         expect(llm.goalTexts).toEqual([RAG_GOAL_TEXT]);
       });
 
-      it('answers 200 from the keywords when the LLM fails', async () => {
-        const app = await build(withLlm(createFakeLlm({ failure: 'overloaded' })));
+      // Each reason has to get through the response schema, which names them all.
+      it.each<readonly [FallbackReason, LlmFailure]>([
+        ['timeout', 'timeout'],
+        ['malformed', 'invalid-reply'],
+        ['refusal', 'refusal'],
+        ['unknown_id', 'unknown-skill'],
+        ['unavailable', 'overloaded'],
+      ])(
+        'answers 200 from the keywords with the reason %s when the LLM fails with %s',
+        async (reason, failure) => {
+          const app = await build(withAgent(createFakeLlm({ failure })));
+
+          const response = await mapGoal(app, await createRagProfile(app));
+
+          expect(response.statusCode).toBe(200);
+          expect(response.json<GoalMappingAnswer>()).toEqual(keywordAnswer(reason));
+        },
+      );
+
+      it('answers 200 from the keywords with the reason unavailable when the LLM port throws', async () => {
+        const llm = createFakeLlm({ throws: new Error('the port is broken') });
+        const app = await build(withAgent(llm));
 
         const response = await mapGoal(app, await createRagProfile(app));
 
         expect(response.statusCode).toBe(200);
-        expect(response.json<GoalMappingAnswer>()).toEqual(KEYWORD_ANSWER);
+        expect(response.json<GoalMappingAnswer>()).toEqual(keywordAnswer('unavailable'));
       });
 
-      it('answers 200 from the keywords when the LLM port throws', async () => {
-        const llm = createFakeLlm({ throws: new Error('the port is broken') });
-        const app = await build(withLlm(llm));
+      it('skips the LLM after three failures in a row, for the requests of the whole service', async () => {
+        const llm = createFakeLlm({ failure: 'timeout' });
+        const app = await build(withAgent(llm));
+        const id = await createRagProfile(app);
+        for (let request = 0; request < 3; request += 1) await mapGoal(app, id);
 
-        const response = await mapGoal(app, await createRagProfile(app));
+        const response = await mapGoal(app, id);
 
         expect(response.statusCode).toBe(200);
-        expect(response.json<GoalMappingAnswer>()).toEqual(KEYWORD_ANSWER);
+        expect(response.json<GoalMappingAnswer>()).toEqual(keywordAnswer('circuit_open'));
+        expect(llm.goalTexts).toHaveLength(3);
       });
 
       it('logs the call through the request logger, so the line carries the request id', async () => {
         const { lines, stream } = createLineCapture();
         const llm = createFakeLlm({ failure: 'timeout' });
-        const app = await build(withLlm(llm), { logger: { level: 'info', stream } });
+        const app = await build(withAgent(llm), { logger: { level: 'info', stream } });
         const id = await createRagProfile(app);
 
         await mapGoal(app, id);

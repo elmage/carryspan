@@ -20,6 +20,7 @@ export interface FakeLlm extends LlmPort {
 export const FAKE_SUCCESS_CALL: LlmCall = {
   requestId: 'req_fake_success',
   model: 'fake-model',
+  attempts: 1,
   latencyMilliseconds: 42,
   inputTokens: 1_200,
   outputTokens: 80,
@@ -30,18 +31,26 @@ export const FAKE_SUCCESS_CALL: LlmCall = {
 export const FAKE_FAILED_CALL: LlmCall = {
   requestId: null,
   model: 'fake-model',
+  attempts: 1,
   latencyMilliseconds: 7,
   inputTokens: null,
   outputTokens: null,
   stopReason: null,
 };
 
-// A model double for tests: it answers as configured and never touches the network or the SDK.
-export function createFakeLlm(behavior: FakeLlmBehavior): FakeLlm {
+// A model double for tests: it answers as configured and never touches the network or the SDK. The
+// first call gets the first behavior, the second the second, and so on; the last one repeats. That
+// is how a test makes the agent fail a few times and then answer.
+export function createFakeLlm(
+  ...behaviors: readonly [FakeLlmBehavior, ...FakeLlmBehavior[]]
+): FakeLlm {
   const goalTexts: string[] = [];
+  const lastBehavior = behaviors.at(-1) ?? behaviors[0];
   return {
     goalTexts,
     mapGoal(goalText: string): Promise<LlmResult> {
+      // The calls so far are the index of this call's behavior, so read it before the push.
+      const behavior = behaviors[goalTexts.length] ?? lastBehavior;
       goalTexts.push(goalText);
       if ('throws' in behavior) return Promise.reject(behavior.throws);
       if ('failure' in behavior) {

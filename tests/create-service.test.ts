@@ -201,10 +201,12 @@ describe('createService with the goal mapping agent', () => {
 
   // The SDK takes the global fetch when its client is built, so stubbing it before createService
   // puts the fault between the service and the network.
+  // `times` asks for the mapping that many times on one service and returns the last response, so
+  // a test can see what a run of failures does to the requests after it.
   async function mapGoalThroughService(
     config: Config,
     fault: Fault,
-    logger?: ServerOptions['logger'],
+    { logger, times = 1 }: { logger?: ServerOptions['logger']; times?: number } = {},
   ) {
     const faultFetch = createFaultFetch(fault);
     vi.stubGlobal('fetch', faultFetch.fetch);
@@ -220,10 +222,11 @@ describe('createService with the goal mapping agent', () => {
         },
       });
       const { id } = created.json<{ id: number }>();
-      const response = await app.inject({
-        method: 'GET',
-        url: `/skill-profiles/${String(id)}/goal-mapping`,
-      });
+      const request = { method: 'GET', url: `/skill-profiles/${String(id)}/goal-mapping` } as const;
+      const responses = [];
+      for (let repeat = 0; repeat < times; repeat += 1) responses.push(await app.inject(request));
+      const response = responses.at(-1);
+      if (response === undefined) throw new RangeError('times must be at least 1');
       return { response, faultFetch };
     } finally {
       await app.close();
@@ -275,8 +278,23 @@ describe('createService with the goal mapping agent', () => {
       expect(response.json()).toMatchObject({
         templateId: 'ai-engineer-rag',
         rationale: null,
-        source: 'keywords',
+        source: 'fallback',
+        fallbackReason: 'unavailable',
       });
+    });
+
+    // One breaker for the whole service, built from the configuration: three requests that end in
+    // a failure of the API open it, and the fourth never reaches the network. A 5xx is tried twice,
+    // so the three requests make six calls.
+    it('stops calling the API after three failing requests in a row', async () => {
+      const { response, faultFetch } = await mapGoalThroughService(
+        AGENT_CONFIG,
+        { kind: 'http-error', status: 500 },
+        { times: 4 },
+      );
+
+      expect(response.json()).toMatchObject({ source: 'fallback', fallbackReason: 'circuit_open' });
+      expect(faultFetch.requests).toHaveLength(6);
     });
 
     // The log of an unexpected failure carries the error itself, so this runs the real logger and
@@ -288,7 +306,7 @@ describe('createService with the goal mapping agent', () => {
     ] as const)('never logs the goal text or the key after %s', async (_description, fault) => {
       const { lines, stream } = createLineCapture();
 
-      await mapGoalThroughService(AGENT_CONFIG, fault, { level: 'info', stream });
+      await mapGoalThroughService(AGENT_CONFIG, fault, { logger: { level: 'info', stream } });
 
       const text = JSON.stringify(lines);
       expect(text).toContain('goal mapped by keywords after the agent failed');
@@ -302,7 +320,11 @@ describe('createService with the goal mapping agent', () => {
         text: JSON.stringify(FULLSTACK_TYPESCRIPT_MAPPING),
       });
 
-      expect(response.json()).toMatchObject({ templateId: 'ai-engineer-rag', source: 'keywords' });
+      expect(response.json()).toMatchObject({
+        templateId: 'ai-engineer-rag',
+        source: 'fallback',
+        fallbackReason: 'no_key',
+      });
       expect(faultFetch.requests).toEqual([]);
     });
   });

@@ -14,9 +14,13 @@ const AGENT_MODEL = 'claude-haiku-5-5';
 const AGENT_EFFORT = 'low';
 // A reply is about 300 tokens, but Haiku 5.5 thinks by default and thinking counts against the cap.
 const AGENT_MAX_TOKENS = 2048;
-// The call sits inside a GET request, so it is short: with one retry the worst case is about 20 s.
-const AGENT_TIMEOUT_MILLISECONDS = 10_000;
+// Per attempt, the body included. The call sits inside a GET request, so it is short.
+const AGENT_TIMEOUT_MILLISECONDS = 8_000;
+// The adapter's own retries; the SDK's are off (docs/agent.md section 3).
 const AGENT_MAX_RETRIES = 1;
+// After this many failures of the API in a row, the agent is skipped for the pause below.
+const AGENT_CIRCUIT_FAILURE_THRESHOLD = 3;
+const AGENT_CIRCUIT_OPEN_MILLISECONDS = 60_000;
 
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
@@ -29,6 +33,8 @@ export interface AgentSettings {
   readonly maxTokens: number;
   readonly timeoutMilliseconds: number;
   readonly maxRetries: number;
+  readonly circuitFailureThreshold: number;
+  readonly circuitOpenMilliseconds: number;
 }
 
 export interface Config {
@@ -87,6 +93,8 @@ function agentSettingsFor(apiKey: string): AgentSettings | null {
     maxTokens: AGENT_MAX_TOKENS,
     timeoutMilliseconds: AGENT_TIMEOUT_MILLISECONDS,
     maxRetries: AGENT_MAX_RETRIES,
+    circuitFailureThreshold: AGENT_CIRCUIT_FAILURE_THRESHOLD,
+    circuitOpenMilliseconds: AGENT_CIRCUIT_OPEN_MILLISECONDS,
   };
 }
 

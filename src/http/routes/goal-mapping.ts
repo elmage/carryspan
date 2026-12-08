@@ -10,7 +10,7 @@ import { requireSkillProfile } from './require-skill-profile.ts';
 const TAGS = ['goal mapping'];
 
 export function goalMappingRoutes({
-  goalMappingLlm,
+  goalMappingAgent,
   goalTemplates,
   skillProfiles,
 }: AppServices): FastifyPluginCallbackZod {
@@ -39,7 +39,7 @@ export function goalMappingRoutes({
       (request) =>
         mapGoal(
           requireSkillProfile(skillProfiles, request.params.id).goal,
-          { llm: goalMappingLlm, templates: goalTemplates },
+          { agent: goalMappingAgent, templates: goalTemplates },
           request.log,
         ),
     );

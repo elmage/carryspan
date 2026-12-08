@@ -21,7 +21,7 @@ export function createTestServices(): TestServices {
       goalTemplates: loadGoalTemplates(skillGraph),
       // The agent is off, so a test never needs a key or the network; one that needs a model
       // replaces this through buildTestApp's replaceServices.
-      goalMappingLlm: null,
+      goalMappingAgent: null,
       skillProfiles: createSkillProfileRepository(database.db),
       pathVersions: createPathVersionRepository(database.db),
     },

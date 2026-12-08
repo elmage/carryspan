@@ -167,6 +167,104 @@ describe('createFaultFetch', () => {
     });
   });
 
+  describe('connect-timeout', () => {
+    it('rejects at once with the TypeError and ConnectTimeoutError cause that undici gives', async () => {
+      const faultFetch = createFaultFetch({ kind: 'connect-timeout' });
+
+      const outcome = await settleWith(faultFetch.fetch(MESSAGES_URL, { method: 'POST' }));
+
+      expect(outcome).toBeInstanceOf(TypeError);
+      expect(outcome).toMatchObject({
+        message: 'fetch failed',
+        cause: { name: 'ConnectTimeoutError', code: 'UND_ERR_CONNECT_TIMEOUT' },
+      });
+    });
+  });
+
+  describe('garbled-body', () => {
+    it('answers 200 with a JSON content type and a body that is not JSON, text untouched', async () => {
+      const text = '{"id":"msg_garbled","content":[{"type":"text","text":"half a repl';
+      const faultFetch = createFaultFetch({ kind: 'garbled-body', text });
+
+      const response = await faultFetch.fetch(MESSAGES_URL, { method: 'POST' });
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toBe('application/json');
+      expect(await response.text()).toBe(text);
+    });
+  });
+
+  describe('garbled-body with another content type', () => {
+    it('answers with the content type of the test, text untouched', async () => {
+      const text = '<html>sign in to the network</html>';
+      const faultFetch = createFaultFetch({ kind: 'garbled-body', text, contentType: 'text/html' });
+
+      const response = await faultFetch.fetch(MESSAGES_URL, { method: 'POST' });
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toBe('text/html');
+      expect(await response.text()).toBe(text);
+    });
+  });
+
+  describe('broken-body', () => {
+    it('answers 200 with the headers, and fails the body when it is read', async () => {
+      const faultFetch = createFaultFetch({ kind: 'broken-body' });
+
+      const response = await faultFetch.fetch(MESSAGES_URL, { method: 'POST' });
+      const outcome = await response.text().then(
+        () => 'read',
+        (error: unknown) => error,
+      );
+
+      expect(response.status).toBe(200);
+      expect(outcome).toBeInstanceOf(TypeError);
+      expect(outcome).toMatchObject({ message: 'terminated' });
+    });
+  });
+
+  describe('delayMilliseconds', () => {
+    const DELAY = 60;
+
+    it.each([
+      ['message', { kind: 'message', text: '{}', delayMilliseconds: DELAY }],
+      ['http-error', { kind: 'http-error', status: 500, delayMilliseconds: DELAY }],
+    ] as const)('holds back a %s answer for the delay', async (_kind, fault) => {
+      const faultFetch = createFaultFetch(fault);
+      const startedAt = performance.now();
+
+      await faultFetch.fetch(MESSAGES_URL, { method: 'POST' });
+
+      // A timer can fire a little early on the clock of performance.now.
+      expect(performance.now() - startedAt).toBeGreaterThanOrEqual(DELAY - 5);
+    });
+
+    it('answers at once when it is not given', async () => {
+      const faultFetch = createFaultFetch({ kind: 'message', text: '{}' });
+      const startedAt = performance.now();
+
+      await faultFetch.fetch(MESSAGES_URL, { method: 'POST' });
+
+      expect(performance.now() - startedAt).toBeLessThan(DELAY);
+    });
+
+    it('rejects with an AbortError when the caller aborts during the delay', async () => {
+      const faultFetch = createFaultFetch({
+        kind: 'message',
+        text: '{}',
+        delayMilliseconds: 60_000,
+      });
+      const controller = new AbortController();
+      const outcome = settleWith(
+        faultFetch.fetch(MESSAGES_URL, { method: 'POST', signal: controller.signal }),
+      );
+
+      controller.abort();
+
+      expect(await outcome).toMatchObject({ name: 'AbortError' });
+    });
+  });
+
   describe('a list of faults', () => {
     it('answers the n-th request with the n-th fault', async () => {
       const faultFetch = createFaultFetch([

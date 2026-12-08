@@ -1,66 +1,122 @@
+import type { FallbackReason } from '../domain/fallback-reasons.ts';
 import type { GoalTemplate } from '../domain/goal-templates-file.ts';
 import type { SkillProfile } from '../domain/skill-profile.ts';
 import { type GoalMapping, mapGoalByTemplate } from '../domain/template-goal-mapping.ts';
-import type { LlmGoalMapping, LlmPort, LlmResult } from './llm-port.ts';
+import type { CircuitBreaker } from './circuit-breaker.ts';
+import { FAILURE_POLICY, type FailureOutcome } from './failure-policy.ts';
+import type { LlmCall, LlmGoalMapping, LlmPort, LlmResult } from './llm-port.ts';
 
 const FALLBACK_MESSAGE = 'goal mapped by keywords after the agent failed';
+const PAUSED_MESSAGE = 'goal mapped by keywords while the agent is paused';
 
-export type GoalMappingSource = 'agent' | 'keywords';
+// The mapping plus where it came from, so what the user is shown can say whether it is the agent's
+// answer or the baseline, and why the baseline answered.
+export type GoalMappingAnswer =
+  | (GoalMapping & { readonly rationale: string; readonly source: 'agent' })
+  | (GoalMapping & {
+      // The keyword matcher gives no reason.
+      readonly rationale: null;
+      readonly source: 'fallback';
+      readonly fallbackReason: FallbackReason;
+    });
 
-// The mapping of the keyword matcher plus where it came from, so what the user is shown can say
-// whether it is the agent's answer or the baseline.
-export interface GoalMappingAnswer extends GoalMapping {
-  // null when the keyword matcher answered: it gives no reason.
-  readonly rationale: string | null;
-  readonly source: GoalMappingSource;
+// How the request ended, as the log line names it (docs/agent.md section 5).
+type LogOutcome = 'success' | 'circuit-open' | FailureOutcome;
+
+// The fields of the one line a request writes. Only the facts of a call, and `err` for a port that
+// threw: nothing from the prompt or the model's text.
+interface LogFields extends Partial<LlmCall> {
+  readonly outcome: LogOutcome;
+  readonly err?: unknown;
 }
 
 // The two levels of one request log that map-goal writes: a Fastify request logger fits it.
 export interface AgentLog {
-  info(fields: object, message: string): void;
-  warn(fields: object, message: string): void;
+  info(fields: LogFields, message: string): void;
+  warn(fields: LogFields, message: string): void;
+}
+
+export interface GoalMappingAgent {
+  readonly llm: LlmPort;
+  readonly breaker: CircuitBreaker;
 }
 
 export interface GoalMappingDependencies {
   // null when the agent is off.
-  readonly llm: LlmPort | null;
+  readonly agent: GoalMappingAgent | null;
   readonly templates: readonly GoalTemplate[];
 }
 
-// The agent's answer when it gave a valid one, the keyword matcher's otherwise. It never throws
-// because of the LLM: a failure and a port that throws both end in the matcher (docs/agent.md
-// section 4).
+type AgentVerdict =
+  | { readonly ok: true; readonly mapping: LlmGoalMapping }
+  | { readonly ok: false; readonly reason: FallbackReason };
+
+const NO_KEY: AgentVerdict = { ok: false, reason: 'no_key' };
+
+// The agent's answer when it gave a valid one, the keyword matcher's otherwise, with the reason. It
+// never throws because of the LLM: a failure, a port that throws and an open breaker all end in the
+// matcher (docs/agent.md section 4).
 export async function mapGoal(
   goal: SkillProfile['goal'],
-  { llm, templates }: GoalMappingDependencies,
+  { agent, templates }: GoalMappingDependencies,
   log: AgentLog,
 ): Promise<GoalMappingAnswer> {
-  const mapping = llm === null ? null : await askAgent(llm, goal.text, log);
-  if (mapping === null) {
-    return { ...mapGoalByTemplate(goal, templates), rationale: null, source: 'keywords' };
+  const verdict = agent === null ? NO_KEY : await askAgent(agent, goal.text, log);
+  if (!verdict.ok) {
+    return {
+      ...mapGoalByTemplate(goal, templates),
+      rationale: null,
+      source: 'fallback',
+      fallbackReason: verdict.reason,
+    };
   }
-  // The port's targets are readonly and GoalMapping's, inferred from a Zod schema, are mutable, so
-  // the answer takes a copy.
-  return { ...mapping, targets: [...mapping.targets], source: 'agent' };
+  return answerOfAgent(verdict.mapping);
 }
 
-// Writes the one log line of the call. The goal text is not in it: only the facts of the call.
+// Copies the validated fields by name, so nothing else a port returns can reach the response.
+function answerOfAgent({ templateId, rationale, targets }: LlmGoalMapping): GoalMappingAnswer {
+  return {
+    templateId,
+    rationale,
+    targets: targets.map(({ skillId, level }) => ({ skillId, level })),
+    source: 'agent',
+  };
+}
+
+// Writes the one log line of the request. The goal text is not in it: only the facts of the call.
 async function askAgent(
-  llm: LlmPort,
+  { llm, breaker }: GoalMappingAgent,
   goalText: string,
   log: AgentLog,
-): Promise<LlmGoalMapping | null> {
+): Promise<AgentVerdict> {
+  if (breaker.isOpen()) {
+    log.info({ outcome: 'circuit-open' }, PAUSED_MESSAGE);
+    return { ok: false, reason: 'circuit_open' };
+  }
   let result: LlmResult;
   try {
     result = await llm.mapGoal(goalText);
   } catch (error: unknown) {
     log.warn({ outcome: 'unexpected', err: error }, FALLBACK_MESSAGE);
-    return null;
+    recordOutcome('unexpected', breaker);
+    return { ok: false, reason: FAILURE_POLICY.unexpected.reason };
   }
   if (result.ok) {
+    breaker.recordSuccess();
     log.info({ ...result.call, outcome: 'success' }, 'goal mapped by the agent');
-    return result.mapping;
+    return { ok: true, mapping: result.mapping };
   }
   log.warn({ ...result.call, outcome: result.failure }, FALLBACK_MESSAGE);
-  return null;
+  recordOutcome(result.failure, breaker);
+  return { ok: false, reason: FAILURE_POLICY[result.failure].reason };
+}
+
+// Tells the breaker what the failure says about the API: a failure of the API or the network
+// counts, a reply that arrived (even a refused or a rejected one) shows that the API is up.
+function recordOutcome(outcome: FailureOutcome, breaker: CircuitBreaker): void {
+  if (FAILURE_POLICY[outcome].tripsBreaker) {
+    breaker.recordFailure();
+  } else {
+    breaker.recordSuccess();
+  }
 }

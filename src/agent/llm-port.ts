@@ -28,10 +28,12 @@ export interface LlmGoalMapping {
 }
 
 // What the log line of one call needs (docs/agent.md section 5). Never holds prompt text. The
-// model and the latency are always known; the rest is null when no response came back.
+// model, the attempts and the latency are always known; the rest is null when no response came
+// back. The latency covers every attempt, and the request id is the last attempt's.
 export interface LlmCall {
   readonly requestId: string | null;
   readonly model: string;
+  readonly attempts: number;
   readonly latencyMilliseconds: number;
   readonly inputTokens: number | null;
   readonly outputTokens: number | null;

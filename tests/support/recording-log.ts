@@ -16,6 +16,17 @@ export function createRecordingLog(): AgentLog & { readonly lines: readonly Logg
   };
 }
 
+// Everything a log reader would see of a value. JSON.stringify drops the message and the stack of
+// an Error because they are not enumerable, and the real logger writes both, so a check for text
+// that must not be logged expands the errors first.
+export function textOfLogged(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) =>
+    item instanceof Error
+      ? { name: item.name, message: item.message, stack: item.stack, cause: item.cause }
+      : item,
+  );
+}
+
 // A logger stream for Fastify that parses every JSON line it is given. The array keeps filling while
 // the app runs, so a test reads it after the step under test.
 export function createLineCapture(): {

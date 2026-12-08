@@ -64,8 +64,10 @@ describe('loadConfig', () => {
         model: 'claude-haiku-5-5',
         effort: 'low',
         maxTokens: 2048,
-        timeoutMilliseconds: 10_000,
+        timeoutMilliseconds: 8_000,
         maxRetries: 1,
+        circuitFailureThreshold: 3,
+        circuitOpenMilliseconds: 60_000,
       });
     });
 
