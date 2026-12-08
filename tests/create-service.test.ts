@@ -27,6 +27,17 @@ function watchDatabaseCloses() {
   return vi.spyOn(Database.prototype, 'close');
 }
 
+// The first migration creates skill_profiles with a plain CREATE TABLE, so a database that
+// already has that table makes the migration fail for real. Call it before spying on close: it
+// opens a database of its own.
+function createDatabaseThatBlocksMigration(directory: string): string {
+  const databasePath = join(directory, 'conflicting.db');
+  const setup = new Database(databasePath);
+  setup.exec('CREATE TABLE skill_profiles (id INTEGER PRIMARY KEY)');
+  setup.close();
+  return databasePath;
+}
+
 // Starts the service with a logger that keeps every JSON line. The array keeps filling while the
 // app runs, so read it after the step under test. The caller closes the app.
 async function startCapturingLogs(
@@ -70,18 +81,29 @@ describe('createService', () => {
   });
 
   it('closes the database and rejects when a migration fails', async () => {
-    // The first migration creates this table with a plain CREATE TABLE, so finding it already
-    // there makes the migration fail for real.
-    const databasePath = join(directory, 'conflicting.db');
-    const setup = new Database(databasePath);
-    setup.exec('CREATE TABLE skill_profiles (id INTEGER PRIMARY KEY)');
-    setup.close();
+    const databasePath = createDatabaseThatBlocksMigration(directory);
     const closes = watchDatabaseCloses();
 
     const error = await errorRejectedBy(createService(configFor(databasePath)));
 
     expect(error).toHaveProperty('message', expect.stringMatching(/skill_profiles/));
     expect(closes).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects with both errors when a migration fails and the database then fails to close', async () => {
+    const databasePath = createDatabaseThatBlocksMigration(directory);
+    vi.spyOn(Database.prototype, 'close').mockImplementation(() => {
+      throw new Error('disk gone');
+    });
+
+    const error = await errorRejectedBy(createService(configFor(databasePath)));
+
+    expect(error).toBeInstanceOf(AggregateError);
+    expect(error).toHaveProperty('message', 'Start-up failed and the database did not close');
+    expect(error).toHaveProperty('errors.length', 2);
+    // The start-up failure comes first.
+    expect(error).toHaveProperty('errors.0.message', expect.stringMatching(/skill_profiles/));
+    expect(error).toHaveProperty('errors.1.message', 'disk gone');
   });
 
   it('closes the database and rejects when the app cannot be built', async () => {

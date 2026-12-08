@@ -9,6 +9,22 @@ import { DEFAULT_WEB_ROOT } from './http/web.ts';
 import { loadGoalTemplates } from './load-goal-templates.ts';
 import { loadSkillGraph } from './load-skill-graph.ts';
 
+// Closes the database after a failed start-up and returns the error to throw. When the close
+// fails too, both errors travel in an AggregateError so the close failure does not hide the
+// start-up failure. It is returned, not thrown: preserve-caught-error rejects a throw in a catch
+// without a cause, and a cause would make util.inspect print one of the two errors twice.
+function errorAfterClosing(closeDatabase: () => void, startUpError: unknown): unknown {
+  try {
+    closeDatabase();
+  } catch (closeError: unknown) {
+    return new AggregateError(
+      [startUpError, closeError],
+      'Start-up failed and the database did not close',
+    );
+  }
+  return startUpError;
+}
+
 // Everything the service needs before it listens: the data files, the database and the app
 // that serves them. Closing the app closes the database.
 export async function createService(
@@ -53,7 +69,6 @@ export async function createService(
     });
     return app;
   } catch (error: unknown) {
-    closeDatabase();
-    throw error;
+    throw errorAfterClosing(closeDatabase, error);
   }
 }

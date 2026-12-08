@@ -31,6 +31,21 @@ describe('describeStartupError', () => {
     expect(description).toMatch(STACK_FRAME);
   });
 
+  it('gives the message and the stack of every error inside an AggregateError', () => {
+    const error = new AggregateError(
+      [new Error('migration failed'), new Error('disk gone')],
+      'Start-up failed and the database did not close',
+    );
+
+    const description = describeStartupError(error);
+
+    expect(description).toContain('Start-up failed and the database did not close');
+    // The stack frame must follow each inner message: the outer error's own stack would
+    // satisfy a bare frame check.
+    expect(description).toMatch(/migration failed\n\s+at /);
+    expect(description).toMatch(/disk gone\n\s+at /);
+  });
+
   it('gives the text of a thrown value that is not an error', () => {
     expect(describeStartupError('boom')).toBe('boom');
   });
