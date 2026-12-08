@@ -204,7 +204,7 @@ Keep it short: a few lines per field is enough. Don't put your name or other per
 - **Why:** It bounds the GET at 20 s, keeps the retry for a 5xx or a dropped connection, and adds no setting that could disagree with the other two. Trade-offs: a 429 whose `Retry-After` is longer than the budget is logged `timeout` with no request id, not `rate-limited`, and that header still holds the GET for the whole 20 s before the keywords answer. I accept both.
 - **Agent's role:** The failure-auditor, a Claude Code subagent, found the unbounded wait. Claude Code proposed the budget and built it test-first, with a fault test for each way to spend it, and I took it as built.
 - **Commits:** 403ad87, 36750a9
-- **Looking back:**
+- **Looking back:** Replaced by D18
 
 ### D18. The agent layer fails safely: its own retry policy, and a breaker that a reply from the model never trips
 
