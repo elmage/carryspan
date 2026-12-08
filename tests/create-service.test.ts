@@ -6,11 +6,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Config } from '../src/config.ts';
 import { createService } from '../src/create-service.ts';
-import type { App } from '../src/http/app.ts';
+import type { App, ServerOptions } from '../src/http/app.ts';
 import { loadGoalTemplates } from '../src/load-goal-templates.ts';
 import { loadSkillGraph } from '../src/load-skill-graph.ts';
+import { AGENT_SETTINGS, FULLSTACK_TYPESCRIPT_MAPPING } from './support/agent-fixtures.ts';
 import { canBindLocalPort } from './support/can-bind-local-port.ts';
 import { errorRejectedBy } from './support/error-rejected-by.ts';
+import { type Fault, createFaultFetch } from './support/fault-fetch.ts';
+import { PERSONA_SKILLS } from './support/persona-skill-graph.ts';
+import { createLineCapture } from './support/recording-log.ts';
 
 const IN_MEMORY_DATABASE = ':memory:';
 // listen rejects at once for a port outside 0 to 65535, so a failing listen needs no socket.
@@ -18,7 +22,7 @@ const OUT_OF_RANGE_PORT = 70_000;
 const CAN_BIND = await canBindLocalPort();
 
 function configFor(dbPath: string): Config {
-  return { port: 0, host: '127.0.0.1', dbPath, logLevel: 'silent' };
+  return { port: 0, host: '127.0.0.1', dbPath, logLevel: 'silent', agent: null };
 }
 
 // Counts the real closes and still performs them. Install it after any setup that opens a
@@ -43,12 +47,7 @@ function createDatabaseThatBlocksMigration(directory: string): string {
 async function startCapturingLogs(
   config: Config,
 ): Promise<{ app: App; lines: readonly unknown[] }> {
-  const lines: unknown[] = [];
-  const stream = {
-    write: (chunk: string): void => {
-      lines.push(JSON.parse(chunk));
-    },
-  };
+  const { lines, stream } = createLineCapture();
   const app = await createService(config, { logger: { level: 'info', stream } });
   return { app, lines };
 }
@@ -190,5 +189,121 @@ describe('createService', () => {
         );
       },
     );
+  });
+});
+
+describe('createService with the goal mapping agent', () => {
+  const AGENT_CONFIG: Config = { ...configFor(IN_MEMORY_DATABASE), agent: AGENT_SETTINGS };
+  const RAG_GOAL_TEXT = 'AI engineer building RAG apps';
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // The SDK takes the global fetch when its client is built, so stubbing it before createService
+  // puts the fault between the service and the network.
+  async function mapGoalThroughService(
+    config: Config,
+    fault: Fault,
+    logger?: ServerOptions['logger'],
+  ) {
+    const faultFetch = createFaultFetch(fault);
+    vi.stubGlobal('fetch', faultFetch.fetch);
+    const app = await createService(config, logger === undefined ? {} : { logger });
+    try {
+      const created = await app.inject({
+        method: 'POST',
+        url: '/skill-profiles',
+        payload: {
+          skills: PERSONA_SKILLS,
+          goal: { type: 'role', text: RAG_GOAL_TEXT },
+          dailyMinutes: 60,
+        },
+      });
+      const { id } = created.json<{ id: number }>();
+      const response = await app.inject({
+        method: 'GET',
+        url: `/skill-profiles/${String(id)}/goal-mapping`,
+      });
+      return { response, faultFetch };
+    } finally {
+      await app.close();
+    }
+  }
+
+  describe('start-up log line', () => {
+    it('says that the agent is off when the configuration has none', async () => {
+      const lines = await logLinesOfStartUp(configFor(IN_MEMORY_DATABASE));
+
+      expect(lines).toContainEqual(
+        expect.objectContaining({ msg: 'goal mapping agent', enabled: false }),
+      );
+    });
+
+    it('says that the agent is on and which model it uses, and never logs the key', async () => {
+      const lines = await logLinesOfStartUp(AGENT_CONFIG);
+
+      expect(lines).toContainEqual(
+        expect.objectContaining({
+          msg: 'goal mapping agent',
+          enabled: true,
+          model: AGENT_SETTINGS.model,
+        }),
+      );
+      expect(JSON.stringify(lines)).not.toContain(AGENT_SETTINGS.apiKey);
+    });
+  });
+
+  describe('GET /skill-profiles/:id/goal-mapping', () => {
+    it('answers from the agent when the configuration has a key', async () => {
+      const { response, faultFetch } = await mapGoalThroughService(AGENT_CONFIG, {
+        kind: 'message',
+        text: JSON.stringify(FULLSTACK_TYPESCRIPT_MAPPING),
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual({ ...FULLSTACK_TYPESCRIPT_MAPPING, source: 'agent' });
+      expect(faultFetch.requests).toHaveLength(1);
+    });
+
+    it('answers 200 from the keywords when the agent fails', async () => {
+      const { response } = await mapGoalThroughService(AGENT_CONFIG, {
+        kind: 'http-error',
+        status: 500,
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({
+        templateId: 'ai-engineer-rag',
+        rationale: null,
+        source: 'keywords',
+      });
+    });
+
+    // The log of an unexpected failure carries the error itself, so this runs the real logger and
+    // looks at every line it wrote, not only at the line of the agent.
+    it.each([
+      ['a failure nobody expected', { kind: 'http-error', status: 302 }],
+      ['a reply that is not JSON', { kind: 'message', text: 'this is { not json' }],
+      ['a server that fails', { kind: 'http-error', status: 500 }],
+    ] as const)('never logs the goal text or the key after %s', async (_description, fault) => {
+      const { lines, stream } = createLineCapture();
+
+      await mapGoalThroughService(AGENT_CONFIG, fault, { level: 'info', stream });
+
+      const text = JSON.stringify(lines);
+      expect(text).toContain('goal mapped by keywords after the agent failed');
+      expect(text).not.toContain(RAG_GOAL_TEXT);
+      expect(text).not.toContain(AGENT_SETTINGS.apiKey);
+    });
+
+    it('answers from the keywords and never touches the network when the configuration has no agent', async () => {
+      const { response, faultFetch } = await mapGoalThroughService(configFor(IN_MEMORY_DATABASE), {
+        kind: 'message',
+        text: JSON.stringify(FULLSTACK_TYPESCRIPT_MAPPING),
+      });
+
+      expect(response.json()).toMatchObject({ templateId: 'ai-engineer-rag', source: 'keywords' });
+      expect(faultFetch.requests).toEqual([]);
+    });
   });
 });

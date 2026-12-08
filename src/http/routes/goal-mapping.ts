@@ -1,6 +1,6 @@
 import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
 
-import { mapGoalByTemplate } from '../../domain/template-goal-mapping.ts';
+import { mapGoal } from '../../agent/map-goal.ts';
 import type { AppServices } from '../app.ts';
 import { errorResponseSchema } from '../schemas/error.ts';
 import { goalMappingResponseSchema } from '../schemas/goal-mapping.ts';
@@ -10,20 +10,23 @@ import { requireSkillProfile } from './require-skill-profile.ts';
 const TAGS = ['goal mapping'];
 
 export function goalMappingRoutes({
+  goalMappingLlm,
   goalTemplates,
   skillProfiles,
 }: AppServices): FastifyPluginCallbackZod {
   return (app, _options, done) => {
-    // The no-LLM goal mapping (docs/domain.md section 6). A GET: it only reads the stored goal.
+    // Goal mapping by the agent, or by keywords (docs/agent.md, docs/domain.md section 6). A GET:
+    // it only reads the stored goal. The status never depends on the LLM: a failure falls back.
     app.get(
       '/skill-profiles/:id/goal-mapping',
       {
         schema: {
           summary: 'Suggest target skills for the goal of a skill profile',
           description:
-            'Matches the goal text to the goal templates by keyword. Nothing is stored: the ' +
-            'user accepts or edits the targets, then sends them to the gap analysis or the ' +
-            'learning path.',
+            'Asks the agent to map the goal text to a goal template and targets when an API ' +
+            'key is set, and matches the goal text to the goal templates by keyword otherwise ' +
+            'or when the agent fails. Nothing is stored: the user accepts or edits the ' +
+            'targets, then sends them to the gap analysis or the learning path.',
           tags: TAGS,
           params: skillProfileParamsSchema,
           response: {
@@ -34,9 +37,10 @@ export function goalMappingRoutes({
         },
       },
       (request) =>
-        mapGoalByTemplate(
+        mapGoal(
           requireSkillProfile(skillProfiles, request.params.id).goal,
-          goalTemplates,
+          { llm: goalMappingLlm, templates: goalTemplates },
+          request.log,
         ),
     );
 

@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import type { GoalMappingAnswer } from '../../../src/agent/map-goal.ts';
 import type { SkillProfile } from '../../../src/domain/skill-profile.ts';
-import type { GoalMapping } from '../../../src/domain/template-goal-mapping.ts';
-import type { App } from '../../../src/http/app.ts';
+import type { App, AppServices, ServerOptions } from '../../../src/http/app.ts';
+import { FULLSTACK_TYPESCRIPT_MAPPING } from '../../support/agent-fixtures.ts';
 import { buildTestApp } from '../../support/build-test-app.ts';
 import type { ErrorBody } from '../../support/error-body.ts';
+import { type FakeLlm, createFakeLlm } from '../../support/fake-llm.ts';
 import { AI_ENGINEER_RAG_TARGETS, PERSONA_SKILLS } from '../../support/persona-skill-graph.ts';
+import { createLineCapture } from '../../support/recording-log.ts';
 
 const UNUSED_PROFILE_ID = 4_242;
 
@@ -16,8 +19,11 @@ function profileWithGoal(type: SkillProfile['goal']['type'], text: string): obje
 describe('goal mapping routes', () => {
   const apps: App[] = [];
 
-  const build = async (): Promise<App> => {
-    const app = await buildTestApp();
+  const build = async (
+    replaceServices?: (services: AppServices) => AppServices,
+    options?: Omit<ServerOptions, 'services'>,
+  ): Promise<App> => {
+    const app = await buildTestApp(options, replaceServices);
     apps.push(app);
     return app;
   };
@@ -46,9 +52,11 @@ describe('goal mapping routes', () => {
 
       // Assert
       expect(response.statusCode).toBe(200);
-      expect(response.json<GoalMapping>()).toEqual({
+      expect(response.json<GoalMappingAnswer>()).toEqual({
         templateId: 'ai-engineer-rag',
         targets: AI_ENGINEER_RAG_TARGETS,
+        rationale: null,
+        source: 'keywords',
       });
     });
 
@@ -61,7 +69,7 @@ describe('goal mapping routes', () => {
       const app = await build();
       const id = await createProfile(app, profileWithGoal(type, text));
 
-      const mapping = (await mapGoal(app, id)).json<GoalMapping>();
+      const mapping = (await mapGoal(app, id)).json<GoalMappingAnswer>();
 
       expect(mapping.templateId).toBe(templateId);
     });
@@ -73,7 +81,80 @@ describe('goal mapping routes', () => {
       const response = await mapGoal(app, id);
 
       expect(response.statusCode).toBe(200);
-      expect(response.json<GoalMapping>()).toEqual({ templateId: null, targets: [] });
+      expect(response.json<GoalMappingAnswer>()).toEqual({
+        templateId: null,
+        targets: [],
+        rationale: null,
+        source: 'keywords',
+      });
+    });
+
+    describe('with an LLM configured', () => {
+      const RAG_GOAL_TEXT = 'AI engineer building RAG apps';
+      const KEYWORD_ANSWER: GoalMappingAnswer = {
+        templateId: 'ai-engineer-rag',
+        targets: AI_ENGINEER_RAG_TARGETS,
+        rationale: null,
+        source: 'keywords',
+      };
+
+      const withLlm =
+        (llm: FakeLlm) =>
+        (services: AppServices): AppServices => ({ ...services, goalMappingLlm: llm });
+
+      const createRagProfile = (app: App) =>
+        createProfile(app, profileWithGoal('role', RAG_GOAL_TEXT));
+
+      it('answers with the mapping of the agent and its rationale', async () => {
+        const llm = createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING });
+        const app = await build(withLlm(llm));
+
+        const response = await mapGoal(app, await createRagProfile(app));
+
+        expect(response.statusCode).toBe(200);
+        expect(response.json<GoalMappingAnswer>()).toEqual({
+          ...FULLSTACK_TYPESCRIPT_MAPPING,
+          source: 'agent',
+        });
+        expect(llm.goalTexts).toEqual([RAG_GOAL_TEXT]);
+      });
+
+      it('answers 200 from the keywords when the LLM fails', async () => {
+        const app = await build(withLlm(createFakeLlm({ failure: 'overloaded' })));
+
+        const response = await mapGoal(app, await createRagProfile(app));
+
+        expect(response.statusCode).toBe(200);
+        expect(response.json<GoalMappingAnswer>()).toEqual(KEYWORD_ANSWER);
+      });
+
+      it('answers 200 from the keywords when the LLM port throws', async () => {
+        const llm = createFakeLlm({ throws: new Error('the port is broken') });
+        const app = await build(withLlm(llm));
+
+        const response = await mapGoal(app, await createRagProfile(app));
+
+        expect(response.statusCode).toBe(200);
+        expect(response.json<GoalMappingAnswer>()).toEqual(KEYWORD_ANSWER);
+      });
+
+      it('logs the call through the request logger, so the line carries the request id', async () => {
+        const { lines, stream } = createLineCapture();
+        const llm = createFakeLlm({ failure: 'timeout' });
+        const app = await build(withLlm(llm), { logger: { level: 'info', stream } });
+        const id = await createRagProfile(app);
+
+        await mapGoal(app, id);
+
+        // Assert: Fastify numbers requests from req-1, and the profile was the first one.
+        expect(lines).toContainEqual(
+          expect.objectContaining({
+            msg: 'goal mapped by keywords after the agent failed',
+            outcome: 'timeout',
+            reqId: 'req-2',
+          }),
+        );
+      });
     });
 
     it('answers 404 for a profile that was never stored', async () => {

@@ -19,6 +19,7 @@ describe('loadConfig', () => {
       host: '127.0.0.1',
       dbPath: DEFAULT_DB_PATH,
       logLevel: 'info',
+      agent: null,
     });
   });
 
@@ -42,6 +43,37 @@ describe('loadConfig', () => {
 
   it('names the offending variable in the error message', () => {
     expect(() => loadConfig({ PORT: 'abc' })).toThrow(/PORT/);
+  });
+
+  describe('agent settings', () => {
+    it.each([
+      ['missing', {}],
+      ['empty', { ANTHROPIC_API_KEY: '' }],
+      ['blank', { ANTHROPIC_API_KEY: '   ' }],
+    ])('turns the agent off when the API key is %s', (_description, env) => {
+      expect(loadConfig(env).agent).toBeNull();
+    });
+
+    it('turns the agent on with the fixed settings when a key is set', () => {
+      const env = { ANTHROPIC_API_KEY: 'not-a-real-key' };
+
+      const { agent } = loadConfig(env);
+
+      expect(agent).toEqual({
+        apiKey: 'not-a-real-key',
+        model: 'claude-haiku-5-5',
+        effort: 'low',
+        maxTokens: 2048,
+        timeoutMilliseconds: 10_000,
+        maxRetries: 1,
+      });
+    });
+
+    it('trims the key', () => {
+      expect(loadConfig({ ANTHROPIC_API_KEY: '  not-a-real-key\n' }).agent?.apiKey).toBe(
+        'not-a-real-key',
+      );
+    });
   });
 });
 

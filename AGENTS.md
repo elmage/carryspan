@@ -16,7 +16,7 @@ Challenge brief: docs/brief.md.
 ## Architecture
 
 - src/domain: pure functions. No I/O, no SDK imports. Read docs/domain.md before changing gap or ordering rules.
-- src/agent: the only place that imports the Anthropic SDK. Every call goes through the PlannerAgent port and has a fallback. Read docs/agent.md first.
+- src/agent: the only place that imports the Anthropic SDK. Every call goes through the LlmPort and has a fallback. Read docs/agent.md first.
 - src/db: Drizzle schema, migrations, repositories.
 - src/http: thin Fastify routes; Zod schemas are the contract. API JSON is camelCase.
 - web/: Svelte 5 UI. It talks to the service only through the HTTP API: no SvelteKit server, no business logic in the UI.

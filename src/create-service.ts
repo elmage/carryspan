@@ -1,3 +1,4 @@
+import { createAnthropicLlm } from './agent/anthropic-llm.ts';
 import type { Config } from './config.ts';
 import { openDatabase } from './db/client.ts';
 import { migrateDatabase } from './db/migrate.ts';
@@ -43,12 +44,21 @@ export async function createService(
   try {
     // Migrations run before the server listens, so a request never meets a missing table.
     migrateDatabase(db);
+    const goalMappingLlm =
+      config.agent === null
+        ? null
+        : createAnthropicLlm({
+            settings: config.agent,
+            templates: goalTemplates,
+            skillGraph,
+          });
     const app = await buildApp({
       logger,
       webRoot,
       services: {
         skillGraph,
         goalTemplates,
+        goalMappingLlm,
         skillProfiles: createSkillProfileRepository(db),
         pathVersions: createPathVersionRepository(db),
       },
@@ -59,6 +69,11 @@ export async function createService(
     // Facts go in fields, so a log reader can filter on them.
     app.log.info({ skills: skillGraph.skills.length }, 'skill graph loaded');
     app.log.info({ templates: goalTemplates.length }, 'goal templates loaded');
+    // On or off is the one thing a reader needs to know about the agent; the key is never logged.
+    app.log.info(
+      config.agent === null ? { enabled: false } : { enabled: true, model: config.agent.model },
+      'goal mapping agent',
+    );
     // Logged once the server listens, so the line is never false for a listen that fails. The
     // address is the config, which is what server.ts gives listen.
     app.addHook('onListen', () => {

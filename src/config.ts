@@ -8,13 +8,36 @@ const MAX_PORT = 65_535;
 const DEFAULT_HOST = '127.0.0.1';
 const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 
+// The fixed values of the LLM layer (docs/agent.md section 3). They are not environment
+// variables: only the key decides whether the agent runs.
+const AGENT_MODEL = 'claude-haiku-5-5';
+const AGENT_EFFORT = 'low';
+// A reply is about 300 tokens, but Haiku 5.5 thinks by default and thinking counts against the cap.
+const AGENT_MAX_TOKENS = 2048;
+// The call sits inside a GET request, so it is short: with one retry the worst case is about 20 s.
+const AGENT_TIMEOUT_MILLISECONDS = 10_000;
+const AGENT_MAX_RETRIES = 1;
+
 export type LogLevel = (typeof LOG_LEVELS)[number];
+
+export type AgentEffort = 'low' | 'medium' | 'high';
+
+export interface AgentSettings {
+  readonly apiKey: string;
+  readonly model: string;
+  readonly effort: AgentEffort;
+  readonly maxTokens: number;
+  readonly timeoutMilliseconds: number;
+  readonly maxRetries: number;
+}
 
 export interface Config {
   readonly port: number;
   readonly host: string;
   readonly dbPath: string;
   readonly logLevel: LogLevel;
+  // null when there is no API key: the agent is off and the deterministic core answers alone.
+  readonly agent: AgentSettings | null;
 }
 
 const envSchema = z.object({
@@ -22,6 +45,9 @@ const envSchema = z.object({
   HOST: z.string().min(1).default(DEFAULT_HOST),
   DB_PATH: z.string().min(1).default(DEFAULT_DB_PATH),
   LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
+  // Trimmed, because a key pasted into a shell or an env file easily carries a newline. Empty
+  // means the agent is off.
+  ANTHROPIC_API_KEY: z.string().trim().default(''),
 });
 
 export class ConfigError extends Error {
@@ -42,8 +68,26 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     );
   }
 
-  const { PORT, HOST, DB_PATH, LOG_LEVEL } = result.data;
-  return { port: PORT, host: HOST, dbPath: DB_PATH, logLevel: LOG_LEVEL };
+  const { PORT, HOST, DB_PATH, LOG_LEVEL, ANTHROPIC_API_KEY } = result.data;
+  return {
+    port: PORT,
+    host: HOST,
+    dbPath: DB_PATH,
+    logLevel: LOG_LEVEL,
+    agent: agentSettingsFor(ANTHROPIC_API_KEY),
+  };
+}
+
+function agentSettingsFor(apiKey: string): AgentSettings | null {
+  if (apiKey === '') return null;
+  return {
+    apiKey,
+    model: AGENT_MODEL,
+    effort: AGENT_EFFORT,
+    maxTokens: AGENT_MAX_TOKENS,
+    timeoutMilliseconds: AGENT_TIMEOUT_MILLISECONDS,
+    maxRetries: AGENT_MAX_RETRIES,
+  };
 }
 
 // Variables that are already set win. drizzle-kit does not read .env itself, so its

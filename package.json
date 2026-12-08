@@ -18,6 +18,7 @@
     "prepare": "husky"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.18.0",
     "@fastify/static": "^11.0.0",
     "@fastify/swagger": "9",
     "@fastify/swagger-ui": "5",

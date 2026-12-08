@@ -1,12 +1,12 @@
 import type { LightMyRequestResponse } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { GoalMappingAnswer } from '../../src/agent/map-goal.ts';
 import type { GapAnalysis, GoalSkills } from '../../src/domain/gap-analysis.ts';
 import type { LearningPath, PathVersion } from '../../src/domain/learning-path.ts';
 import type { PathProgress } from '../../src/domain/path-progress.ts';
 import type { PlanWarning } from '../../src/domain/plan-warning.ts';
 import type { StoredSkillProfile } from '../../src/domain/skill-profile.ts';
-import type { GoalMapping } from '../../src/domain/template-goal-mapping.ts';
 import type { App } from '../../src/http/app.ts';
 import { buildTestApp } from '../support/build-test-app.ts';
 import {
@@ -89,8 +89,14 @@ async function skillProfileStep(app: App): Promise<number> {
 
 // Returns the goal as the API mapped it, so the later steps plan from its suggestion.
 async function gapAnalysisStep(app: App, id: number): Promise<GoalSkills> {
-  const mapping = expectStatus(await getGoalMapping(app, id), 200).json<GoalMapping>();
-  expect(mapping).toEqual({ templateId: 'ai-engineer-rag', targets: AI_ENGINEER_RAG_TARGETS });
+  const mapping = expectStatus(await getGoalMapping(app, id), 200).json<GoalMappingAnswer>();
+  // With no API key the keyword matcher answers, and the response says so.
+  expect(mapping).toEqual({
+    templateId: 'ai-engineer-rag',
+    targets: AI_ENGINEER_RAG_TARGETS,
+    rationale: null,
+    source: 'keywords',
+  });
   const mapped: GoalSkills = { targets: mapping.targets, excludedSkillIds: [] };
 
   const gap = expectStatus(await postGapAnalysis(app, id, mapped), 200).json<GapAnalysis>();

@@ -1,6 +1,6 @@
 # Domain spec
 
-The rules behind the four deterministic capabilities: skill profile, gap analysis, learning path and progress check. Each is a pure function of its inputs: no I/O, no clock, no network, no LLM. The agent feature (goal mapping, plan personalization) sits on top of this and is specified in docs/agent.md (not written yet). When an LLM call fails, what this file specifies is what the user sees.
+The rules behind the four deterministic capabilities: skill profile, gap analysis, learning path and progress check. Each is a pure function of its inputs: no I/O, no clock, no network, no LLM. The agent feature (goal mapping, plan personalization) sits on top of this and is specified in docs/agent.md (goal mapping is written; plan personalization is not yet). When an LLM call fails, what this file specifies is what the user sees.
 
 Hours, discounts and thresholds below are editorial estimates, not measurements. They live in one constants module so they change in one place. The LLM layer may refine them per user.
 
@@ -129,7 +129,7 @@ hours(skill, from, to) = floor( (sum(stepHoursByLevel[level] for level in from+1
 
 ## 6. Goal templates
 
-`data/goal-templates.json`: `{ id, name, type, keywords, targets: [{ skillId, level }] }`. They are the no-LLM goal mapping, and the fallback of the LLM goal mapper (docs/agent.md, not written yet). The file is camelCase and strict like the overlay, and holds `{ version: 1, templates: [...] }`. Targets are in file order. Format: `Name id:level`.
+`data/goal-templates.json`: `{ id, name, type, keywords, targets: [{ skillId, level }] }`. They are the no-LLM goal mapping, and the fallback of the LLM goal mapper (docs/agent.md). The file is camelCase and strict like the overlay, and holds `{ version: 1, templates: [...] }`. Targets are in file order. Format: `Name id:level`.
 
 | Template id            | Targets                                                                                                                                                                                 |
 | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -159,7 +159,7 @@ At start-up, after the graph, the service reads and validates the file, and it d
 4. The highest score wins. A tie goes to the template whose `type` equals the goal type, then to the lowest template id. Only a template that scores at least 1 can win.
 5. When none scores, the answer is `{ templateId: null, targets: [] }` and the user enters the targets by hand.
 
-API: `GET /skill-profiles/:id/goal-mapping` answers 200 with `{ templateId, targets }` for the stored goal. The targets are suggestions: it stores nothing, and the user may edit them before sending them to the gap analysis or the learning path. An unknown profile is a 404, a bad id is a 400.
+API: `GET /skill-profiles/:id/goal-mapping` answers 200 with `{ templateId, targets, rationale, source }` for the stored goal. `source` is `keywords` when the matcher above answered, which is the case with no API key and whenever the agent fails, and `rationale` is then null. It is `agent` when the LLM answered (docs/agent.md section 6): its `rationale` is one sentence, and its targets may differ from the template's. The targets are suggestions: it stores nothing, and the user may edit them before sending them to the gap analysis or the learning path. An unknown profile is a 404, a bad id is a 400.
 
 ## 7. Gap analysis
 
