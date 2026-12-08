@@ -6,11 +6,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Config } from '../src/config.ts';
 import { createService } from '../src/create-service.ts';
+import type { App } from '../src/http/app.ts';
 import { loadGoalTemplates } from '../src/load-goal-templates.ts';
 import { loadSkillGraph } from '../src/load-skill-graph.ts';
+import { canBindLocalPort } from './support/can-bind-local-port.ts';
 import { errorRejectedBy } from './support/error-rejected-by.ts';
 
 const IN_MEMORY_DATABASE = ':memory:';
+// listen rejects at once for a port outside 0 to 65535, so a failing listen needs no socket.
+const OUT_OF_RANGE_PORT = 70_000;
+const CAN_BIND = await canBindLocalPort();
 
 function configFor(dbPath: string): Config {
   return { port: 0, host: '127.0.0.1', dbPath, logLevel: 'silent' };
@@ -22,8 +27,11 @@ function watchDatabaseCloses() {
   return vi.spyOn(Database.prototype, 'close');
 }
 
-// Starts the service with a logger that keeps every JSON line, closes it, and returns the lines.
-async function logLinesOfStartUp(config: Config): Promise<readonly unknown[]> {
+// Starts the service with a logger that keeps every JSON line. The array keeps filling while the
+// app runs, so read it after the step under test. The caller closes the app.
+async function startCapturingLogs(
+  config: Config,
+): Promise<{ app: App; lines: readonly unknown[] }> {
   const lines: unknown[] = [];
   const stream = {
     write: (chunk: string): void => {
@@ -31,6 +39,11 @@ async function logLinesOfStartUp(config: Config): Promise<readonly unknown[]> {
     },
   };
   const app = await createService(config, { logger: { level: 'info', stream } });
+  return { app, lines };
+}
+
+async function logLinesOfStartUp(config: Config): Promise<readonly unknown[]> {
+  const { app, lines } = await startCapturingLogs(config);
   await app.close();
   return lines;
 }
@@ -125,15 +138,35 @@ describe('createService', () => {
       expect(level).toBe('warn');
     });
 
-    it('logs the address of the API docs as a field', async () => {
-      const lines = await logLinesOfStartUp({ ...configFor(IN_MEMORY_DATABASE), port: 3000 });
+    it('does not log the address of the API docs when the server fails to listen', async () => {
+      const { app, lines } = await startCapturingLogs(configFor(IN_MEMORY_DATABASE));
 
-      expect(lines).toContainEqual(
-        expect.objectContaining({
-          msg: 'API docs available',
-          url: 'http://127.0.0.1:3000/docs',
-        }),
-      );
+      await errorRejectedBy(app.listen({ host: '127.0.0.1', port: OUT_OF_RANGE_PORT }));
+      await app.close();
+
+      expect(lines).not.toContainEqual(expect.objectContaining({ msg: 'API docs available' }));
     });
+
+    // Needs a real socket, so it runs only where the environment lets a process bind one. It
+    // listens on port 0 so it never meets a busy port; the logged address is the configured one.
+    it.runIf(CAN_BIND)(
+      'logs the configured address of the API docs as a field once the server listens',
+      async () => {
+        const { app, lines } = await startCapturingLogs({
+          ...configFor(IN_MEMORY_DATABASE),
+          port: 3000,
+        });
+
+        await app.listen({ host: '127.0.0.1', port: 0 });
+        await app.close();
+
+        expect(lines).toContainEqual(
+          expect.objectContaining({
+            msg: 'API docs available',
+            url: 'http://127.0.0.1:3000/docs',
+          }),
+        );
+      },
+    );
   });
 });

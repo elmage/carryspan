@@ -40,14 +40,17 @@ export async function createService(
     // A hook that returns a promise, so a failing close rejects app.close() and the caller can
     // log it. A callback hook that throws is an uncaught exception and the close never settles.
     app.addHook('onClose', () => Promise.resolve().then(closeDatabase));
-    // Facts go in fields, so a log reader can filter on them. The docs address comes from the
-    // config, so it is known, and logged, before the server listens.
+    // Facts go in fields, so a log reader can filter on them.
     app.log.info({ skills: skillGraph.skills.length }, 'skill graph loaded');
     app.log.info({ templates: goalTemplates.length }, 'goal templates loaded');
-    app.log.info(
-      { url: `http://${config.host}:${String(config.port)}${DOCS_ROUTE_PREFIX}` },
-      'API docs available',
-    );
+    // Logged once the server listens, so the line is never false for a listen that fails. The
+    // address is the config, which is what server.ts gives listen.
+    app.addHook('onListen', () => {
+      app.log.info(
+        { url: `http://${config.host}:${String(config.port)}${DOCS_ROUTE_PREFIX}` },
+        'API docs available',
+      );
+    });
     return app;
   } catch (error: unknown) {
     closeDatabase();
