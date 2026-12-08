@@ -206,8 +206,21 @@ Keep it short: a few lines per field is enough. Don't put your name or other per
 - **Commits:** 403ad87, 36750a9
 - **Looking back:**
 
+### D18. The agent layer fails safely: its own retry policy, and a breaker that a reply from the model never trips
+
+- **When:** day 4
+- **Area:** error handling
+- **Context:** D17 bounded the whole Claude call at 20 s and left the retries to the SDK. A dead API still cost every request the full wait, and a response could not say why the keyword matcher answered. My task asked for 8 s per call, one retry only on a network error or a 5xx, a pause after 3 failures in a row, and a `fallbackReason` on every fallback answer.
+- **Options considered:** one 8 s budget for the whole call, retries included, or 8 s per attempt; retrying a timeout or not; a breaker that counts every failure or only those that are not a reply from the model; the six reasons I listed, or one more for failures that are neither a timeout nor a bad reply.
+- **Choice:** The adapter retries, not the SDK: 8 s per attempt, body included, and one retry at once, only after a dropped connection or a 5xx. A timeout, a 4xx and a bad reply are not retried. After 3 failures in a row the LLM is skipped for 60 s, in memory; a reply that arrived (refusal, malformed, unknown id) resets the count. Fallback answers gain `fallbackReason`, with one extra reason, `unavailable`, and `source: 'keywords'` is renamed `'fallback'`. One table holds the rules of every failure (docs/agent.md section 4). This replaces D17.
+- **Why:** The pause stops a dead API from costing every request the wait. Any user can make the model refuse, so counting a refusal would let one user switch the agent off for everyone. A timeout is not retried because an API that took 8 s once rarely answers faster, and a second wait would double the delay of the GET. `unavailable` keeps a 5xx or a dropped connection from being called a `timeout`. One table keeps the docs, the code and the tests from drifting apart. Trade-offs: the worst case is 16 s, when a 5xx comes late and the retry then hangs; the breaker has no single probe, so requests at the end of a pause may all go through; a 4xx counts toward the breaker, which is safe only because `toWellFormed` closes the one 400 a user could cause (a lone surrogate in the goal text), and whether it should stay is not settled.
+- **Agent's role:** Claude Code read src/agent and the failure-auditor definition and proposed the plan. My task said 8 s per call; it proposed 8 s per attempt and the extra reason, and I took both, and the breaker rule, as its recommended options and approved the plan. I overruled nothing. The failure-auditor, a Claude Code subagent, then found gaps that were fixed before the commit: the SDK's own connect timeout, a lone surrogate in the goal text that could trip the breaker for everyone, and a pause that a late failure could extend.
+- **Commits:**
+- **Looking back:**
+
 ## Anything else
 
 - D10 was decided in the spec commit 83059a9, before its entry existed, so that commit carries only `Decision: D2`. Every later commit that carries D10 out has the D10 trailer.
 - D15 was decided and carried out in 4c25913, before its entry existed, so that commit has no trailer. The commit that adds this entry carries `Decision: D15`, and every later commit that carries D15 out has it too.
 - D16 and D17 were decided and carried out in 403ad87, before their entries existed, so that commit carries only `Decision: D2`. The commit that adds these entries carries `Decision: D16` and `Decision: D17`, and every later commit that carries them out has the same trailers.
+- D18 was decided and carried out in d6e5843, before its entry existed, so that commit carries only `Decision: D2`. The commit that adds this entry carries `Decision: D18`, and every later commit that carries it out has the same trailer. It replaces D17's call budget: the code no longer has one.
