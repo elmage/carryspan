@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { describeZodIssues } from './describe-zod-issues.ts';
 import { InvalidSkillGraphError } from './errors.ts';
 import { findCycle } from './find-cycle.ts';
+import { findDuplicates } from './find-duplicates.ts';
 import { type Skill, type SkillId, skillIdSchema } from './skill.ts';
 
 // Keys the schema does not name are dropped: the file belongs to the kit and may grow fields
@@ -44,12 +45,10 @@ export function parseSkillsFile(input: unknown): readonly Skill[] {
 }
 
 function duplicateIdIssues(skills: readonly Skill[]): readonly string[] {
-  return [...Map.groupBy(skills, ({ id }) => id)]
-    .filter(([, group]) => group.length > 1)
-    .map(
-      ([id, group]) =>
-        `duplicate skill id ${String(id)} (${group.map(({ name }) => name).join(', ')})`,
-    );
+  return findDuplicates(skills, ({ id }) => id).map(
+    ([id, group]) =>
+      `duplicate skill id ${String(id)} (${group.map(({ name }) => name).join(', ')})`,
+  );
 }
 
 function missingParentIssues(skills: readonly Skill[]): readonly string[] {

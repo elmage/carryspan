@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { describeZodIssues } from './describe-zod-issues.ts';
 import { InvalidOverlayError } from './errors.ts';
 import { findCycle } from './find-cycle.ts';
+import { findDuplicates } from './find-duplicates.ts';
 import { levelSchema } from './levels.ts';
 import { type Prerequisite, type SkillId, skillIdSchema } from './skill.ts';
 
@@ -86,19 +87,17 @@ function selfRequirementIssues(entries: readonly OverlayEntry[]): readonly strin
 }
 
 function duplicateEntryIssues(entries: readonly OverlayEntry[]): readonly string[] {
-  return [...Map.groupBy(entries, ({ skillId }) => skillId)]
-    .filter(([, group]) => group.length > 1)
-    .map(([skillId]) => `skill ${String(skillId)} has more than one entry`);
+  return findDuplicates(entries, ({ skillId }) => skillId).map(
+    ([skillId]) => `skill ${String(skillId)} has more than one entry`,
+  );
 }
 
 function duplicateRequirementIssues(entries: readonly OverlayEntry[]): readonly string[] {
   return entries.flatMap(({ skillId, requires }) =>
-    [...Map.groupBy(requires, (requirement) => requirement.skillId)]
-      .filter(([, group]) => group.length > 1)
-      .map(
-        ([requiredId]) =>
-          `skill ${String(skillId)} requires skill ${String(requiredId)} more than once`,
-      ),
+    findDuplicates(requires, (requirement) => requirement.skillId).map(
+      ([requiredId]) =>
+        `skill ${String(skillId)} requires skill ${String(requiredId)} more than once`,
+    ),
   );
 }
 

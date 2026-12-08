@@ -1,4 +1,5 @@
 import { type IssuesErrorFactory, UnknownSkillError } from './errors.ts';
+import { findDuplicates } from './find-duplicates.ts';
 import type { SkillGraph } from './skill-graph.ts';
 import type { SkillId } from './skill.ts';
 
@@ -29,8 +30,7 @@ export function assertSkillIdsMatchGraph(
 }
 
 function repeatedIds(skillIds: readonly SkillId[]): SkillId[] {
-  return [...Map.groupBy(skillIds, (skillId) => skillId)]
-    .filter(([, group]) => group.length > 1)
+  return findDuplicates(skillIds, (skillId) => skillId)
     .map(([skillId]) => skillId)
     .toSorted((first, second) => first - second);
 }

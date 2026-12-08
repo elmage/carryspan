@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import { describeZodIssues } from './describe-zod-issues.ts';
 import { InvalidGoalTemplatesError } from './errors.ts';
+import { findDuplicates } from './find-duplicates.ts';
 import { normalizeText } from './normalize-text.ts';
 import { goalTypeSchema } from './skill-profile.ts';
 import { type SkillId, skillTargetShape } from './skill.ts';
@@ -68,16 +69,16 @@ function unknownSkillIssues(
 }
 
 function duplicateTemplateIssues(templates: readonly GoalTemplate[]): readonly string[] {
-  return [...Map.groupBy(templates, ({ id }) => id)]
-    .filter(([, group]) => group.length > 1)
-    .map(([id]) => `template ${id} has more than one entry`);
+  return findDuplicates(templates, ({ id }) => id).map(
+    ([id]) => `template ${id} has more than one entry`,
+  );
 }
 
 function duplicateTargetIssues(templates: readonly GoalTemplate[]): readonly string[] {
   return templates.flatMap(({ id, targets }) =>
-    [...Map.groupBy(targets, ({ skillId }) => skillId)]
-      .filter(([, group]) => group.length > 1)
-      .map(([skillId]) => `template ${id} targets skill ${String(skillId)} more than once`),
+    findDuplicates(targets, ({ skillId }) => skillId).map(
+      ([skillId]) => `template ${id} targets skill ${String(skillId)} more than once`,
+    ),
   );
 }
 
@@ -96,16 +97,12 @@ function emptyKeywordIssues(templates: readonly GoalTemplate[]): readonly string
 // "Node.js" and "node js" are one keyword to the matcher, so listing both is a mistake.
 function duplicateKeywordIssues(templates: readonly GoalTemplate[]): readonly string[] {
   return templates.flatMap(({ id, keywords }) =>
-    [
-      ...Map.groupBy(
-        keywords.map(normalizeText).filter((keyword) => keyword !== ''),
-        (word) => word,
-      ),
-    ]
-      .filter(([, group]) => group.length > 1)
-      .map(
-        ([keyword]) => `template ${id} lists the keyword ${JSON.stringify(keyword)} more than once`,
-      ),
+    findDuplicates(
+      keywords.map(normalizeText).filter((keyword) => keyword !== ''),
+      (word) => word,
+    ).map(
+      ([keyword]) => `template ${id} lists the keyword ${JSON.stringify(keyword)} more than once`,
+    ),
   );
 }
 
