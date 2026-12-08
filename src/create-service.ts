@@ -4,6 +4,7 @@ import { migrateDatabase } from './db/migrate.ts';
 import { createPathVersionRepository } from './db/path-version-repository.ts';
 import { createSkillProfileRepository } from './db/skill-profile-repository.ts';
 import { type App, type ServerOptions, buildApp } from './http/app.ts';
+import { DOCS_ROUTE_PREFIX } from './http/docs.ts';
 import { DEFAULT_WEB_ROOT } from './http/web.ts';
 import { loadGoalTemplates } from './load-goal-templates.ts';
 import { loadSkillGraph } from './load-skill-graph.ts';
@@ -12,7 +13,10 @@ import { loadSkillGraph } from './load-skill-graph.ts';
 // that serves them. Closing the app closes the database.
 export async function createService(
   config: Config,
-  { webRoot = DEFAULT_WEB_ROOT }: Pick<ServerOptions, 'webRoot'> = {},
+  {
+    webRoot = DEFAULT_WEB_ROOT,
+    logger = { level: config.logLevel },
+  }: Pick<ServerOptions, 'webRoot' | 'logger'> = {},
 ): Promise<App> {
   // A broken data file throws here, so the service never listens with an unsound graph or
   // with templates that name skills it does not have.
@@ -24,7 +28,7 @@ export async function createService(
     // Migrations run before the server listens, so a request never meets a missing table.
     migrateDatabase(db);
     const app = await buildApp({
-      logger: { level: config.logLevel },
+      logger,
       webRoot,
       services: {
         skillGraph,
@@ -36,8 +40,14 @@ export async function createService(
     // A hook that returns a promise, so a failing close rejects app.close() and the caller can
     // log it. A callback hook that throws is an uncaught exception and the close never settles.
     app.addHook('onClose', () => Promise.resolve().then(closeDatabase));
-    app.log.info(`skill graph loaded: ${String(skillGraph.skills.length)} skills`);
-    app.log.info(`goal templates loaded: ${String(goalTemplates.length)}`);
+    // Facts go in fields, so a log reader can filter on them. The docs address comes from the
+    // config, so it is known, and logged, before the server listens.
+    app.log.info({ skills: skillGraph.skills.length }, 'skill graph loaded');
+    app.log.info({ templates: goalTemplates.length }, 'goal templates loaded');
+    app.log.info(
+      { url: `http://${config.host}:${String(config.port)}${DOCS_ROUTE_PREFIX}` },
+      'API docs available',
+    );
     return app;
   } catch (error: unknown) {
     closeDatabase();

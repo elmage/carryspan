@@ -2,7 +2,6 @@ import { loadConfig } from './config.ts';
 import { createService } from './create-service.ts';
 import { describeStartupError } from './describe-startup-error.ts';
 import type { App } from './http/app.ts';
-import { DOCS_ROUTE_PREFIX } from './http/docs.ts';
 
 const SHUTDOWN_SIGNALS = ['SIGINT', 'SIGTERM'] as const;
 
@@ -23,7 +22,6 @@ async function main(): Promise<void> {
   closeOnSignal(app);
 
   await app.listen({ port: config.port, host: config.host });
-  app.log.info(`API docs at http://${config.host}:${String(config.port)}${DOCS_ROUTE_PREFIX}`);
 }
 
 main().catch((error: unknown) => {

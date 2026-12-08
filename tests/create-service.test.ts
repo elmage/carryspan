@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Config } from '../src/config.ts';
 import { createService } from '../src/create-service.ts';
+import { loadGoalTemplates } from '../src/load-goal-templates.ts';
+import { loadSkillGraph } from '../src/load-skill-graph.ts';
 import { errorRejectedBy } from './support/error-rejected-by.ts';
 
 const IN_MEMORY_DATABASE = ':memory:';
@@ -18,6 +20,19 @@ function configFor(dbPath: string): Config {
 // database of its own, or that connection is counted too.
 function watchDatabaseCloses() {
   return vi.spyOn(Database.prototype, 'close');
+}
+
+// Starts the service with a logger that keeps every JSON line, closes it, and returns the lines.
+async function logLinesOfStartUp(config: Config): Promise<readonly unknown[]> {
+  const lines: unknown[] = [];
+  const stream = {
+    write: (chunk: string): void => {
+      lines.push(JSON.parse(chunk));
+    },
+  };
+  const app = await createService(config, { logger: { level: 'info', stream } });
+  await app.close();
+  return lines;
 }
 
 describe('createService', () => {
@@ -77,5 +92,48 @@ describe('createService', () => {
     const error = await errorRejectedBy(app.close());
 
     expect(error).toHaveProperty('message', 'disk gone');
+  });
+
+  describe('start-up log lines', () => {
+    it('logs the number of skills as a field, not in the message', async () => {
+      const lines = await logLinesOfStartUp(configFor(IN_MEMORY_DATABASE));
+
+      expect(lines).toContainEqual(
+        expect.objectContaining({
+          msg: 'skill graph loaded',
+          skills: loadSkillGraph().skills.length,
+        }),
+      );
+    });
+
+    it('logs the number of goal templates as a field, not in the message', async () => {
+      const lines = await logLinesOfStartUp(configFor(IN_MEMORY_DATABASE));
+
+      expect(lines).toContainEqual(
+        expect.objectContaining({
+          msg: 'goal templates loaded',
+          templates: loadGoalTemplates(loadSkillGraph()).length,
+        }),
+      );
+    });
+
+    it('logs at the level of the configuration when no logger is given', async () => {
+      const app = await createService({ ...configFor(IN_MEMORY_DATABASE), logLevel: 'warn' });
+      const { level } = app.log;
+      await app.close();
+
+      expect(level).toBe('warn');
+    });
+
+    it('logs the address of the API docs as a field', async () => {
+      const lines = await logLinesOfStartUp({ ...configFor(IN_MEMORY_DATABASE), port: 3000 });
+
+      expect(lines).toContainEqual(
+        expect.objectContaining({
+          msg: 'API docs available',
+          url: 'http://127.0.0.1:3000/docs',
+        }),
+      );
+    });
   });
 });
