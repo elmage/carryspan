@@ -15,6 +15,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit && svelte-check --workspace web --tsconfig ./tsconfig.json --fail-on-warnings",
     "lint": "eslint . && prettier --check .",
+    "eval": "node --env-file-if-exists=.env src/agent/evals/run-goal-mapping-evals.ts",
     "prepare": "husky"
   },
   "dependencies": {
