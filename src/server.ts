@@ -3,6 +3,7 @@ import { openDatabase } from './db/client.ts';
 import { migrateDatabase } from './db/migrate.ts';
 import { createPathVersionRepository } from './db/path-version-repository.ts';
 import { createSkillProfileRepository } from './db/skill-profile-repository.ts';
+import { describeStartupError } from './describe-startup-error.ts';
 import { type App, buildApp } from './http/app.ts';
 import { DOCS_ROUTE_PREFIX } from './http/docs.ts';
 import { DEFAULT_WEB_ROOT } from './http/web.ts';
@@ -55,6 +56,6 @@ async function main(): Promise<void> {
 
 main().catch((error: unknown) => {
   // The logger may not exist yet (config errors), so report on stderr.
-  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+  process.stderr.write(`${describeStartupError(error)}\n`);
   process.exitCode = 1;
 });

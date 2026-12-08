@@ -7,7 +7,7 @@ import type { SkillId } from './skill.ts';
 export type IssuesErrorFactory = (issues: readonly string[], options?: ErrorOptions) => Error;
 
 // An error that carries every problem found, so one run reports them all.
-class IssuesError extends Error {
+export class IssuesError extends Error {
   readonly issues: readonly string[];
 
   constructor(heading: string, issues: readonly string[], options?: ErrorOptions) {
