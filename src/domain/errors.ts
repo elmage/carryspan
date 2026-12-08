@@ -40,12 +40,13 @@ export class InvalidGoalTemplatesError extends IssuesError {
 }
 
 // A lookup used an id that is not in the graph. Unlike the start-up errors above this is not a
-// start-up failure: it reaches callers at run time and the HTTP layer maps it.
+// start-up failure: it reaches callers at run time and the HTTP layer maps it. A caller that
+// checks several lists passes the noun of the one that held the id, such as "target skill".
 export class UnknownSkillError extends Error {
   readonly skillId: SkillId;
 
-  constructor(skillId: SkillId) {
-    super(`Unknown skill id: ${String(skillId)}`);
+  constructor(skillId: SkillId, noun = 'skill') {
+    super(`Unknown ${noun} id: ${String(skillId)}`);
     this.name = new.target.name;
     this.skillId = skillId;
   }

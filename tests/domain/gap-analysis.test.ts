@@ -441,13 +441,13 @@ describe('analyzeGap', () => {
       const run = () => analyze(profileOf([]), goalOf([[UNKNOWN_SKILL_ID, 1]]));
 
       expect(run).toThrow(UnknownSkillError);
-      expect(run).toThrow(`Unknown skill id: ${String(UNKNOWN_SKILL_ID)}`);
+      expect(run).toThrow(`Unknown target skill id: ${String(UNKNOWN_SKILL_ID)}`);
     });
 
     it('throws UnknownSkillError for an excluded skill the graph does not have', () => {
       const run = () => analyze(profileOf([]), goalOf([[DOCKER, 1]], [UNKNOWN_SKILL_ID]));
 
-      expect(run).toThrow(`Unknown skill id: ${String(UNKNOWN_SKILL_ID)}`);
+      expect(run).toThrow(`Unknown excluded skill id: ${String(UNKNOWN_SKILL_ID)}`);
     });
 
     it('throws InvalidGoalError naming every repeated id, targets first, each list ascending', () => {
@@ -484,7 +484,7 @@ describe('analyzeGap', () => {
       const goal = goalOf([[UNKNOWN_SKILL_ID, 1]], [OTHER_UNKNOWN_SKILL_ID]);
 
       expect(() => analyze(profileOf([]), goal)).toThrow(
-        `Unknown skill id: ${String(UNKNOWN_SKILL_ID)}`,
+        `Unknown target skill id: ${String(UNKNOWN_SKILL_ID)}`,
       );
     });
 
@@ -497,7 +497,10 @@ describe('analyzeGap', () => {
         [UNKNOWN_SKILL_ID],
       );
 
-      expect(() => analyze(profileOf([]), goal)).toThrow(UnknownSkillError);
+      const run = () => analyze(profileOf([]), goal);
+
+      expect(run).toThrow(UnknownSkillError);
+      expect(run).toThrow(`Unknown excluded skill id: ${String(UNKNOWN_SKILL_ID)}`);
     });
   });
 

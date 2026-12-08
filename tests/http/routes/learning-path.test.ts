@@ -174,7 +174,7 @@ describe('learning path routes', () => {
       expect(response.statusCode).toBe(400);
       expect(response.json<ErrorBody>()).toEqual({
         code: 'unknown-skill',
-        message: `Unknown skill id: ${String(UNKNOWN_SKILL_ID)}`,
+        message: `Unknown target skill id: ${String(UNKNOWN_SKILL_ID)}`,
       });
     });
 

@@ -151,12 +151,15 @@ describe('gap analysis routes', () => {
     });
 
     it.each([
-      ['target', { targets: [{ skillId: UNKNOWN_SKILL_ID, level: 2 }], excludedSkillIds: [] }],
+      [
+        'target skill',
+        { targets: [{ skillId: UNKNOWN_SKILL_ID, level: 2 }], excludedSkillIds: [] },
+      ],
       [
         'excluded skill',
         { targets: [{ skillId: REDIS, level: 2 }], excludedSkillIds: [UNKNOWN_SKILL_ID] },
       ],
-    ])('answers 400 unknown-skill for a %s not in the graph', async (_name, payload) => {
+    ])('answers 400 unknown-skill for a %s not in the graph', async (noun, payload) => {
       const app = await build();
       const id = await createProfile(app);
 
@@ -165,7 +168,7 @@ describe('gap analysis routes', () => {
       expect(response.statusCode).toBe(400);
       expect(response.json<ErrorBody>()).toEqual({
         code: 'unknown-skill',
-        message: `Unknown skill id: ${String(UNKNOWN_SKILL_ID)}`,
+        message: `Unknown ${noun} id: ${String(UNKNOWN_SKILL_ID)}`,
       });
     });
 
