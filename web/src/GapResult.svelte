@@ -3,6 +3,7 @@
   import { LEVEL_NAMES } from '../../src/domain/levels.ts';
   import WarningList from './WarningList.svelte';
   import { SKILL_CATALOG } from './lib/bundled-skills.ts';
+  import { describeStepOrigin, joinSkillNames } from './lib/describe-gap.ts';
 
   interface Props {
     analysis: GapAnalysis;
@@ -11,7 +12,7 @@
   const { analysis }: Props = $props();
 
   const namesOf = (skillIds: readonly number[]): string =>
-    skillIds.map((skillId) => SKILL_CATALOG.nameOf(skillId)).join(', ');
+    joinSkillNames(skillIds, SKILL_CATALOG.nameOf);
 </script>
 
 <div class="result">
@@ -35,7 +36,7 @@
             {/if}
           </span>
           <span class="meta">
-            {step.hours} h · {step.origin === 'goal' ? 'goal' : 'prerequisite'}
+            {step.hours} h · {describeStepOrigin(step.origin)}
           </span>
         </li>
       {/each}
