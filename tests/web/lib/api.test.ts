@@ -10,6 +10,10 @@ import {
   REQUEST_TIMEOUT_MS,
   analyzeGap,
   createSkillProfile,
+  fetchAgentStatus,
+  markStepDone,
+  planPath,
+  suggestTargets,
 } from '../../../web/src/lib/api.ts';
 
 const PROFILE: SkillProfile = {
@@ -233,5 +237,167 @@ describe('analyzeGap', () => {
     const error = await captureApiError(analyzeGap(7, GOAL_SKILLS, answering(200, { steps: 1 })));
 
     expect(error.reason).toBe('bad-body');
+  });
+});
+
+const PROGRESS = {
+  version: 1,
+  steps: [
+    {
+      skillId: 1319,
+      fromLevel: 0,
+      toLevel: 3,
+      hours: 40,
+      origin: 'goal',
+      requiredBy: [],
+      position: 1,
+      brief: 'Learn RAG.',
+      state: 'open',
+    },
+  ],
+  totalHours: 40,
+  warnings: [],
+  nextStep: 1319,
+  remainingHours: 40,
+};
+
+const AGENT_ANSWER = {
+  templateId: 'ai-engineer-rag',
+  rationale: 'The goal asks for RAG apps.',
+  targets: [{ skillId: 1319, level: 3 }],
+  source: 'agent',
+};
+
+const FALLBACK_ANSWER = {
+  templateId: null,
+  rationale: null,
+  targets: [],
+  source: 'fallback',
+  fallbackReason: 'timeout',
+};
+
+describe('fetchAgentStatus', () => {
+  it('gets /agent/status and returns what the agent can do', async () => {
+    const status = { agentEnabled: true, faultsAllowed: false };
+    const { fetchFromApi, sent } = recording(fakeResponse(200, status));
+
+    const result = await fetchAgentStatus(fetchFromApi);
+
+    expect(result).toEqual(status);
+    expect(sent[0]?.path).toBe('/agent/status');
+    expect(sent[0]?.init.method).toBe('GET');
+  });
+
+  it('rejects a status that is not the contract with the bad-body reason', async () => {
+    const error = await captureApiError(fetchAgentStatus(answering(200, { agentEnabled: 'yes' })));
+
+    expect(error.reason).toBe('bad-body');
+  });
+});
+
+describe('suggestTargets', () => {
+  const ASK_AGENT = { isAgentRequested: true } as const;
+
+  it('gets the goal mapping of the profile with no query and no x-fault header by default', async () => {
+    const { fetchFromApi, sent } = recording(fakeResponse(200, AGENT_ANSWER));
+
+    const result = await suggestTargets(7, ASK_AGENT, fetchFromApi);
+
+    expect(result).toEqual(AGENT_ANSWER);
+    expect(sent[0]?.path).toBe('/skill-profiles/7/goal-mapping');
+    expect(sent[0]?.init.method).toBe('GET');
+    expect(sent[0]?.init.headers ?? {}).toEqual({});
+    expect(sent[0]?.init.body).toBeUndefined();
+  });
+
+  it('adds agent=off when the agent is not requested', async () => {
+    const { fetchFromApi, sent } = recording(fakeResponse(200, FALLBACK_ANSWER));
+
+    await suggestTargets(7, { isAgentRequested: false }, fetchFromApi);
+
+    expect(sent[0]?.path).toBe('/skill-profiles/7/goal-mapping?agent=off');
+  });
+
+  it('sends the chosen fault as the x-fault header', async () => {
+    const { fetchFromApi, sent } = recording(fakeResponse(200, FALLBACK_ANSWER));
+
+    await suggestTargets(7, { isAgentRequested: true, fault: 'unknown_skill' }, fetchFromApi);
+
+    expect(sent[0]?.init.headers).toEqual({ 'x-fault': 'unknown_skill' });
+  });
+
+  it('returns the fallback answer with its reason', async () => {
+    const result = await suggestTargets(7, ASK_AGENT, answering(200, FALLBACK_ANSWER));
+
+    expect(result).toEqual(FALLBACK_ANSWER);
+  });
+
+  it('rejects a fallback answer with no reason with the bad-body reason', async () => {
+    const withoutReason = { ...FALLBACK_ANSWER, fallbackReason: undefined };
+
+    const error = await captureApiError(
+      suggestTargets(7, ASK_AGENT, answering(200, withoutReason)),
+    );
+
+    expect(error.reason).toBe('bad-body');
+  });
+});
+
+describe('planPath', () => {
+  const PLANNED = { path: PROGRESS, diff: null };
+
+  it.each([200, 201])(
+    'posts the goal skills to path-versions and accepts the %s answer',
+    async (status) => {
+      const { fetchFromApi, sent } = recording(fakeResponse(status, PLANNED));
+
+      const result = await planPath(7, GOAL_SKILLS, fetchFromApi);
+
+      expect(result).toEqual(PLANNED);
+      expect(sent[0]?.path).toBe('/skill-profiles/7/path-versions');
+      expect(sent[0]?.init.method).toBe('POST');
+      expect(JSON.parse(sent[0]?.init.body ?? 'null')).toEqual(GOAL_SKILLS);
+    },
+  );
+
+  it('reports a version conflict with the code of the 409 body', async () => {
+    const body = { code: 'path-version-conflict', message: 'Another request stored version 2' };
+
+    const error = await captureApiError(planPath(7, GOAL_SKILLS, answering(409, body)));
+
+    expect(error.status).toBe(409);
+    expect(error.code).toBe('path-version-conflict');
+  });
+
+  it('rejects a plan with no steps list with the bad-body reason', async () => {
+    const error = await captureApiError(
+      planPath(7, GOAL_SKILLS, answering(201, { path: { version: 1 }, diff: null })),
+    );
+
+    expect(error.reason).toBe('bad-body');
+  });
+});
+
+describe('markStepDone', () => {
+  it('posts to the done path of the step, with no body and no content type, and returns the progress', async () => {
+    const { fetchFromApi, sent } = recording(fakeResponse(200, PROGRESS));
+
+    const result = await markStepDone(7, 1319, fetchFromApi);
+
+    expect(result).toEqual(PROGRESS);
+    expect(sent[0]?.path).toBe('/skill-profiles/7/progress/steps/1319/done');
+    expect(sent[0]?.init.method).toBe('POST');
+    // An empty body with a JSON content type is a 400 in Fastify.
+    expect(sent[0]?.init.body).toBeUndefined();
+    expect(sent[0]?.init.headers ?? {}).toEqual({});
+  });
+
+  it('reports a step that is not on the path with the code of the 404 body', async () => {
+    const body = { code: 'path-step-not-found', message: 'Step 1 is not in version 1' };
+
+    const error = await captureApiError(markStepDone(7, 1, answering(404, body)));
+
+    expect(error.status).toBe(404);
+    expect(error.code).toBe('path-step-not-found');
   });
 });

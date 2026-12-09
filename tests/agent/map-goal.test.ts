@@ -126,6 +126,112 @@ describe('mapGoal', () => {
     });
   });
 
+  describe('when the user did not ask for the agent', () => {
+    it('answers with the keyword matcher and the reason not_requested', async () => {
+      const llm = createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING });
+
+      const answer = await mapGoal(
+        RAG_GOAL,
+        { agent: createAgent(llm), templates, isAgentRequested: false },
+        createRecordingLog(),
+      );
+
+      expect(answer).toStrictEqual(fallbackAnswerFor(RAG_GOAL, 'not_requested'));
+    });
+
+    it('never calls the LLM, with or without a simulated fault', async () => {
+      const llm = createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING });
+      const dependencies = { agent: createAgent(llm), templates, isAgentRequested: false };
+
+      await mapGoal(RAG_GOAL, dependencies, createRecordingLog());
+      await mapGoal(RAG_GOAL, dependencies, createRecordingLog(), 'timeout');
+
+      expect(llm.goalTexts).toEqual([]);
+    });
+
+    it('logs nothing per request, like the agent being off', async () => {
+      const log = createRecordingLog();
+
+      await mapGoal(
+        RAG_GOAL,
+        {
+          agent: createAgent(createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING })),
+          templates,
+          isAgentRequested: false,
+        },
+        log,
+        'refusal',
+      );
+
+      expect(log.lines).toEqual([]);
+    });
+
+    it('answers not_requested, not circuit_open, while the breaker is open', async () => {
+      const answer = await mapGoal(
+        RAG_GOAL,
+        { agent: createPausedAgent(), templates, isAgentRequested: false },
+        createRecordingLog(),
+      );
+
+      expect(answer).toStrictEqual(fallbackAnswerFor(RAG_GOAL, 'not_requested'));
+    });
+
+    it('leaves an open breaker open', async () => {
+      const agent = createPausedAgent();
+
+      await mapGoal(RAG_GOAL, { agent, templates, isAgentRequested: false }, createRecordingLog());
+
+      expect(agent.breaker.isOpen()).toBe(true);
+    });
+
+    it('does not ask the breaker anything and tells it nothing', async () => {
+      const calls: string[] = [];
+      const spyBreaker: GoalMappingAgent['breaker'] = {
+        isOpen: () => {
+          calls.push('isOpen');
+          return false;
+        },
+        recordSuccess: () => {
+          calls.push('recordSuccess');
+        },
+        recordFailure: () => {
+          calls.push('recordFailure');
+        },
+      };
+      const agent: GoalMappingAgent = {
+        llm: createFakeLlm({ failure: 'timeout' }),
+        breaker: spyBreaker,
+      };
+
+      await mapGoal(RAG_GOAL, { agent, templates, isAgentRequested: false }, createRecordingLog());
+
+      expect(calls).toEqual([]);
+    });
+
+    it('answers not_requested, not no_key, when the agent is off as well', async () => {
+      const answer = await mapGoal(
+        RAG_GOAL,
+        { agent: null, templates, isAgentRequested: false },
+        createRecordingLog(),
+      );
+
+      expect(answer).toStrictEqual(fallbackAnswerFor(RAG_GOAL, 'not_requested'));
+    });
+
+    it('asks the agent when isAgentRequested is true', async () => {
+      const llm = createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING });
+
+      const answer = await mapGoal(
+        RAG_GOAL,
+        { agent: createAgent(llm), templates, isAgentRequested: true },
+        createRecordingLog(),
+      );
+
+      expect(answer.source).toBe('agent');
+      expect(llm.goalTexts).toEqual([RAG_GOAL.text]);
+    });
+  });
+
   describe('with an LLM', () => {
     it('answers with the mapping of the agent and its rationale, and no fallback reason', async () => {
       const llm = createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING });
@@ -484,20 +590,29 @@ describe('mapGoal', () => {
   });
 
   describe('the fallback answer', () => {
-    // One way to reach each reason. The paused agent's LLM would answer, so a call would show.
-    const AGENT_FOR_REASON: readonly (readonly [FallbackReason, () => GoalMappingAgent | null])[] =
+    // One way to reach each reason. The paused agent's LLM would answer, so a call would show. The
+    // last element is isAgentRequested, true when left out.
+    const AGENT_FOR_REASON: readonly (readonly [
+      FallbackReason,
+      () => GoalMappingAgent | null,
+      boolean?,
+    ])[] = [
+      ['no_key', () => null],
+      ['timeout', () => createAgent(createFakeLlm({ failure: 'timeout' }))],
+      ['malformed', () => createAgent(createFakeLlm({ failure: 'invalid-reply' }))],
+      ['refusal', () => createAgent(createFakeLlm({ failure: 'refusal' }))],
+      ['unknown_id', () => createAgent(createFakeLlm({ failure: 'unknown-skill' }))],
+      ['unavailable', () => createAgent(createFakeLlm({ throws: new Error('broken') }))],
+      ['circuit_open', createPausedAgent],
       [
-        ['no_key', () => null],
-        ['timeout', () => createAgent(createFakeLlm({ failure: 'timeout' }))],
-        ['malformed', () => createAgent(createFakeLlm({ failure: 'invalid-reply' }))],
-        ['refusal', () => createAgent(createFakeLlm({ failure: 'refusal' }))],
-        ['unknown_id', () => createAgent(createFakeLlm({ failure: 'unknown-skill' }))],
-        ['unavailable', () => createAgent(createFakeLlm({ throws: new Error('broken') }))],
-        ['circuit_open', createPausedAgent],
-      ];
-    const CASES = AGENT_FOR_REASON.flatMap(([reason, createAgentFor]) =>
+        'not_requested',
+        () => createAgent(createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING })),
+        false,
+      ],
+    ];
+    const CASES = AGENT_FOR_REASON.flatMap(([reason, createAgentFor, isAgentRequested]) =>
       [RAG_GOAL, UNMATCHED_GOAL, STACK_GOAL].map(
-        (goal) => [reason, goal.text, goal, createAgentFor] as const,
+        (goal) => [reason, goal.text, goal, createAgentFor, isAgentRequested] as const,
       ),
     );
 
@@ -509,10 +624,10 @@ describe('mapGoal', () => {
 
     it.each(CASES)(
       'is what the keyword matcher returns on its own, after %s, for "%s"',
-      async (reason, _goalText, goal, createAgentFor) => {
+      async (reason, _goalText, goal, createAgentFor, isAgentRequested) => {
         const answer = await mapGoal(
           goal,
-          { agent: createAgentFor(), templates },
+          { agent: createAgentFor(), templates, isAgentRequested },
           createRecordingLog(),
         );
 

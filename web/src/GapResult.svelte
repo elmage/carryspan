@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { GapAnalysis } from '../../src/domain/gap-analysis.ts';
   import { LEVEL_NAMES } from '../../src/domain/levels.ts';
+  import WarningList from './WarningList.svelte';
   import { SKILL_CATALOG } from './lib/bundled-skills.ts';
-  import { describeWarning } from './lib/describe-warning.ts';
 
   interface Props {
     analysis: GapAnalysis;
@@ -10,9 +10,6 @@
 
   const { analysis }: Props = $props();
 
-  const warnings = $derived(
-    analysis.warnings.map((warning) => describeWarning(warning, SKILL_CATALOG.nameOf)),
-  );
   const namesOf = (skillIds: readonly number[]): string =>
     skillIds.map((skillId) => SKILL_CATALOG.nameOf(skillId)).join(', ');
 </script>
@@ -20,17 +17,7 @@
 <div class="result">
   <h3>Result</h3>
 
-  {#if warnings.length > 0}
-    <h4>Warnings and notes</h4>
-    <ul class="warnings">
-      {#each warnings as warning, index (index)}
-        <li class={warning.severity}>
-          <span class="label">{warning.label}</span>
-          {warning.text}
-        </li>
-      {/each}
-    </ul>
-  {/if}
+  <WarningList warnings={analysis.warnings} />
 
   <h4>Skills to learn</h4>
   {#if analysis.steps.length === 0}
@@ -64,33 +51,6 @@
 <style>
   .result {
     margin-top: var(--space-8);
-  }
-
-  .warnings {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .warnings li {
-    margin-bottom: var(--space-2);
-    padding: var(--space-2) var(--space-4);
-    border-left: 4px solid var(--color-accent);
-    background: var(--color-note-surface);
-  }
-
-  .warnings li.warning {
-    border-left-color: var(--color-warning-ink);
-    background: var(--color-warning-surface);
-    color: var(--color-warning-ink);
-  }
-
-  .label {
-    margin-right: var(--space-2);
-    font-size: var(--text-small);
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
   }
 
   .meta {

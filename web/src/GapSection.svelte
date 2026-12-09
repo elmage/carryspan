@@ -15,17 +15,18 @@
 
   interface Props {
     profile: StoredSkillProfile | null;
+    // Owned by App, because section 3 fills the targets and plans from the same goal.
+    targets: readonly TargetEntry[];
+    excludedSkillIds: readonly number[];
   }
 
-  const { profile }: Props = $props();
+  let { profile, targets = $bindable(), excludedSkillIds = $bindable() }: Props = $props();
 
   const gapFormId = $props.id();
   const DEFAULT_TARGET_LEVEL = 3;
 
   let pickedSkillId = $state(NO_SKILL_CHOSEN);
   let pickedLevel = $state(DEFAULT_TARGET_LEVEL);
-  let targets = $state.raw<readonly TargetEntry[]>([]);
-  let excludedSkillIds = $state.raw<readonly number[]>([]);
 
   let targetProblems = $state.raw<readonly string[]>([]);
   let runProblems = $state.raw<readonly string[]>([]);

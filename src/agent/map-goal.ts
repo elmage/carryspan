@@ -48,6 +48,8 @@ export interface GoalMappingDependencies {
   // null when the agent is off.
   readonly agent: GoalMappingAgent | null;
   readonly templates: readonly GoalTemplate[];
+  // False when the user asked for the keyword matcher alone. Left out means true.
+  readonly isAgentRequested?: boolean;
 }
 
 type AgentVerdict =
@@ -55,17 +57,18 @@ type AgentVerdict =
   | { readonly ok: false; readonly reason: FallbackReason };
 
 const NO_KEY: AgentVerdict = { ok: false, reason: 'no_key' };
+const NOT_REQUESTED: AgentVerdict = { ok: false, reason: 'not_requested' };
 
 // The agent's answer when it gave a valid one, the keyword matcher's otherwise, with the reason. It
 // never throws because of the LLM: a failure, a port that throws and an open breaker all end in the
 // matcher (docs/agent.md section 4).
 export async function mapGoal(
   goal: SkillProfile['goal'],
-  { agent, templates }: GoalMappingDependencies,
+  { agent, templates, isAgentRequested = true }: GoalMappingDependencies,
   log: AgentLog,
   fault?: AgentFault,
 ): Promise<GoalMappingAnswer> {
-  const verdict = agent === null ? NO_KEY : await askAgent(agent, goal.text, log, fault);
+  const verdict = await decideVerdict({ agent, isAgentRequested }, goal.text, log, fault);
   if (!verdict.ok) {
     return {
       ...mapGoalByTemplate(goal, templates),
@@ -75,6 +78,18 @@ export async function mapGoal(
     };
   }
   return answerOfAgent(verdict.mapping);
+}
+
+// A request that asked for the matcher alone comes first: it makes no call, touches no breaker and
+// writes no line, whether or not the agent is on, and a simulated fault has nothing to replace.
+function decideVerdict(
+  { agent, isAgentRequested }: { agent: GoalMappingAgent | null; isAgentRequested: boolean },
+  goalText: string,
+  log: AgentLog,
+  fault: AgentFault | undefined,
+): Promise<AgentVerdict> | AgentVerdict {
+  if (!isAgentRequested) return NOT_REQUESTED;
+  return agent === null ? NO_KEY : askAgent(agent, goalText, log, fault);
 }
 
 // Copies the validated fields by name, so nothing else a port returns can reach the response.

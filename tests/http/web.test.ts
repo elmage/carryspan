@@ -17,6 +17,7 @@ const INDEX_HTML = '<!doctype html><main>carryspan</main>';
 const APP_SCRIPT = 'console.log("carryspan");';
 // The whole documented API, sorted. Any served UI file that leaked into the spec adds a path.
 const API_PATHS = [
+  '/agent/status',
   '/health',
   '/skill-profiles',
   '/skill-profiles/{id}',

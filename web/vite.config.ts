@@ -8,7 +8,7 @@ const WEB_DEV_PORT = 5173;
 // Same default as DEFAULT_PORT in src/config.ts, which is not exported to the UI build.
 const DEFAULT_API_PORT = '3000';
 // Unprefixed API routes: add an entry here when a new route needs the browser (decision D6).
-const PROXIED_API_PATHS = ['/health', '/skill-profiles'];
+const PROXIED_API_PATHS = ['/health', '/skill-profiles', '/agent'];
 
 export default defineConfig(({ mode }) => {
   // Same PORT the API reads, so the proxy follows a non-default port from .env. The path is

@@ -26,7 +26,8 @@ const fallbackAnswerSchema = goalMappingSchema.extend({
       'the limit. malformed: its reply was cut off or broke the contract. refusal: the model ' +
       'declined to answer. unknown_id: its reply named a template or skill that does not exist. ' +
       'unavailable: the API or the network failed in any other way. circuit_open: the agent is ' +
-      'paused for a minute after three failures in a row, so no call was made.',
+      'paused for a minute after three failures in a row, so no call was made. not_requested: ' +
+      'the request said agent=off, so no call was made.',
   }),
 });
 
@@ -71,6 +72,16 @@ const EXAMPLE_ANSWERS = {
       fallbackReason: 'no_key',
     },
   },
+  'The agent was switched off': {
+    summary: 'The request said agent=off: the same keyword answer, with the reason not_requested.',
+    value: {
+      templateId: 'ai-engineer-rag',
+      rationale: null,
+      targets: RAG_TEMPLATE_TARGETS,
+      source: 'fallback',
+      fallbackReason: 'not_requested',
+    },
+  },
   'The agent timed out': {
     summary: 'The agent took too long: the same keyword answer, with the reason timeout.',
     value: {
@@ -94,6 +105,19 @@ export const goalMappingResponseSchema = z
       'learning path.',
     'x-examples': EXAMPLE_ANSWERS,
   });
+
+// Off is the only value: a client that wants the agent leaves the parameter out. Any other value,
+// an empty one included, is refused instead of being read as "on" by accident.
+export const goalMappingQuerySchema = z.object({
+  agent: z
+    .enum(['off'])
+    .optional()
+    .meta({
+      description:
+        'off: do not ask the agent. The keyword matcher answers with the reason not_requested, ' +
+        'whether or not an API key is set. Left out: the agent is asked when it is on.',
+    }),
+});
 
 // The route has this header only when the service runs with ALLOW_FAULTS=1, so /docs shows it
 // there and nowhere else.

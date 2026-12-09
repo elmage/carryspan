@@ -110,6 +110,46 @@ describe('x-fault on GET /skill-profiles/:id/goal-mapping', () => {
       },
     );
 
+    it('ignores x-fault when the request also says ?agent=off: the agent was not asked, so nothing fails', async () => {
+      const { lines, stream } = createLineCapture();
+      const network = createFaultFetch(NETWORK_ANSWER);
+      const app = await build(withAdapter(network, true), { logger: { level: 'info', stream } });
+      const id = await createPersonaProfile(app);
+
+      const response = await app.inject({
+        method: 'GET',
+        url: `/skill-profiles/${String(id)}/goal-mapping`,
+        query: { agent: 'off' },
+        headers: { 'x-fault': 'timeout' },
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json<GoalMappingAnswer>()).toEqual(keywordAnswer('not_requested'));
+      expect(network.requests).toEqual([]);
+      expect(linesNamingAFault(lines)).toEqual([]);
+      // No line about a call at all: the request made none.
+      expect(
+        lines.filter((line) => typeof line === 'object' && line !== null && 'outcome' in line),
+      ).toEqual([]);
+    });
+
+    it('still answers 400 for an invalid x-fault with ?agent=off: the headers are checked first', async () => {
+      const network = createFaultFetch(NETWORK_ANSWER);
+      const app = await build(withAdapter(network, true));
+      const id = await createPersonaProfile(app);
+
+      const response = await app.inject({
+        method: 'GET',
+        url: `/skill-profiles/${String(id)}/goal-mapping`,
+        query: { agent: 'off' },
+        headers: { 'x-fault': 'nonsense' },
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json<ErrorBody>().code).toBe('invalid-request');
+      expect(network.requests).toEqual([]);
+    });
+
     it('answers 400 for a value that is none of the five, and calls nothing', async () => {
       const network = createFaultFetch(NETWORK_ANSWER);
       const app = await build(withAdapter(network, true));

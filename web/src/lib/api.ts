@@ -1,9 +1,14 @@
 import type { z } from 'zod';
 
+import type { AgentFault } from '../../../src/domain/agent-faults.ts';
 import type { GapAnalysis, GoalSkills } from '../../../src/domain/gap-analysis.ts';
 import type { SkillProfile, StoredSkillProfile } from '../../../src/domain/skill-profile.ts';
+import { agentStatusResponseSchema } from '../../../src/http/schemas/agent-status.ts';
 import { errorResponseSchema } from '../../../src/http/schemas/error.ts';
 import { gapAnalysisResponseSchema } from '../../../src/http/schemas/gap-analysis.ts';
+import { goalMappingResponseSchema } from '../../../src/http/schemas/goal-mapping.ts';
+import { replanResponseSchema } from '../../../src/http/schemas/path-versions.ts';
+import { progressResponseSchema } from '../../../src/http/schemas/progress.ts';
 import { skillProfileResponseSchema } from '../../../src/http/schemas/skill-profile.ts';
 import { ApiError } from './api-error.ts';
 
@@ -53,6 +58,68 @@ export function analyzeGap(
     `/skill-profiles/${String(profileId)}/gap-analysis`,
     postJson(goal),
     gapAnalysisResponseSchema,
+  );
+}
+
+export type AgentStatus = z.output<typeof agentStatusResponseSchema>;
+export type GoalMappingResult = z.output<typeof goalMappingResponseSchema>;
+export type PlannedPath = z.output<typeof replanResponseSchema>;
+export type PathProgressResult = z.output<typeof progressResponseSchema>;
+
+export interface SuggestTargetsOptions {
+  // False sends agent=off: the keyword matcher answers, whatever the key.
+  readonly isAgentRequested: boolean;
+  // Sent as the x-fault header. The service reads it only when it runs with ALLOW_FAULTS=1.
+  readonly fault?: AgentFault;
+}
+
+export function fetchAgentStatus(fetchFromApi: ApiFetch = browserFetch): Promise<AgentStatus> {
+  return requestJson(fetchFromApi, '/agent/status', { method: 'GET' }, agentStatusResponseSchema);
+}
+
+export function suggestTargets(
+  profileId: number,
+  { isAgentRequested, fault }: SuggestTargetsOptions,
+  fetchFromApi: ApiFetch = browserFetch,
+): Promise<GoalMappingResult> {
+  // Off is the only value the API accepts, so the parameter is left out to ask for the agent.
+  const query = isAgentRequested ? '' : '?agent=off';
+  const init: ApiRequestInit =
+    fault === undefined ? { method: 'GET' } : { method: 'GET', headers: { 'x-fault': fault } };
+  return requestJson(
+    fetchFromApi,
+    `/skill-profiles/${String(profileId)}/goal-mapping${query}`,
+    init,
+    goalMappingResponseSchema,
+  );
+}
+
+// 201 when the plan is a new version, 200 when it reads the same as the latest one: both are an
+// answer, and the version number in the path tells them apart.
+export function planPath(
+  profileId: number,
+  goal: GoalSkills,
+  fetchFromApi: ApiFetch = browserFetch,
+): Promise<PlannedPath> {
+  return requestJson(
+    fetchFromApi,
+    `/skill-profiles/${String(profileId)}/path-versions`,
+    postJson(goal),
+    replanResponseSchema,
+  );
+}
+
+// No body and no content type: Fastify answers 400 to a JSON content type with an empty body.
+export function markStepDone(
+  profileId: number,
+  skillId: number,
+  fetchFromApi: ApiFetch = browserFetch,
+): Promise<PathProgressResult> {
+  return requestJson(
+    fetchFromApi,
+    `/skill-profiles/${String(profileId)}/progress/steps/${String(skillId)}/done`,
+    { method: 'POST' },
+    progressResponseSchema,
   );
 }
 

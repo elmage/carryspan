@@ -3,7 +3,11 @@ import type { FastifyPluginCallbackZod } from 'fastify-type-provider-zod';
 import { mapGoal } from '../../agent/map-goal.ts';
 import type { AppServices } from '../app.ts';
 import { errorResponseSchema } from '../schemas/error.ts';
-import { faultHeadersSchema, goalMappingResponseSchema } from '../schemas/goal-mapping.ts';
+import {
+  faultHeadersSchema,
+  goalMappingQuerySchema,
+  goalMappingResponseSchema,
+} from '../schemas/goal-mapping.ts';
 import { skillProfileParamsSchema } from '../schemas/skill-profile.ts';
 import { requireSkillProfile } from './require-skill-profile.ts';
 
@@ -34,6 +38,7 @@ export function goalMappingRoutes({
             'targets, then sends them to the gap analysis or the learning path.',
           tags: TAGS,
           params: skillProfileParamsSchema,
+          querystring: goalMappingQuerySchema,
           // Left out when faults are off, so the header is then neither checked nor documented.
           ...(allowFaults ? { headers: faultHeadersSchema } : {}),
           response: {
@@ -49,7 +54,11 @@ export function goalMappingRoutes({
           : undefined;
         return mapGoal(
           requireSkillProfile(skillProfiles, request.params.id).goal,
-          { agent: goalMappingAgent, templates: goalTemplates },
+          {
+            agent: goalMappingAgent,
+            templates: goalTemplates,
+            isAgentRequested: request.query.agent !== 'off',
+          },
           request.log,
           fault,
         );

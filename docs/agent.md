@@ -124,6 +124,7 @@ One table in src/agent/failure-policy.ts holds these three columns for every cod
 | `unexpected`                                     | `unavailable`    | no      | yes                       |
 | `circuit-open`: the breaker is open, no call     | `circuit_open`   | no call | no call                   |
 | the agent is off: no key                         | `no_key`         | no call | no call                   |
+| the request said `agent=off` (section 6)         | `not_requested`  | no call | no call                   |
 
 ### Circuit breaker
 
@@ -144,7 +145,7 @@ One line per call that reaches the LLM, written through the request logger, at `
 
 A request that the open breaker keeps from the LLM writes one `info` line with only `outcome: 'circuit-open'` (and `injectedFault` when the request asked for one): there was no call to describe.
 
-With the agent off, nothing is logged per request: the one line at start-up says whether the agent is on or off.
+With the agent off, nothing is logged per request: the one line at start-up says whether the agent is on or off. A request that said `agent=off` (section 6) writes nothing either: it made no call, so there is nothing to describe, and a valid simulated fault on it is ignored.
 
 No log line and no response holds text from the model that the validator did not accept. A rejected reply is dropped whole, and so is the `SyntaxError` of a reply that is not JSON, because V8 quotes the text it could not parse in that error's message. `err` appears only on an `unexpected` line, and no model text may reach it. The adapter makes sure of that in three places: the validator cannot throw (it uses `safeParse`, and a schema or id error is `invalid-reply` or an unknown id), the one parse of the model's text is wrapped and its error dropped, and the `SyntaxError` of the SDK's own body parse is caught with the attempt's other errors and becomes `invalid-reply` too. The canary tests pin this: a reply, or a garbled body, that holds a marker string must leave no trace of it in the response or in any log line, errors included.
 
@@ -153,7 +154,11 @@ No log line and no response holds text from the model that the validator did not
 `GET /skill-profiles/:id/goal-mapping` answers 200 whatever the LLM does (a bad profile id is still 400 or 404). The body has `source` as its discriminator:
 
 - `{ templateId, targets, rationale, source: 'agent' }`: the answer of the LLM, with its one-sentence `rationale`.
-- `{ templateId, targets, rationale: null, source: 'fallback', fallbackReason }`: the answer of the keyword matcher, exactly what `mapGoalByTemplate` returns on its own, and why it answered: `no_key`, `timeout`, `malformed`, `refusal`, `unknown_id`, `unavailable` or `circuit_open` (section 4). The UI can label this as the baseline answer.
+- `{ templateId, targets, rationale: null, source: 'fallback', fallbackReason }`: the answer of the keyword matcher, exactly what `mapGoalByTemplate` returns on its own, and why it answered: `no_key`, `timeout`, `malformed`, `refusal`, `unknown_id`, `unavailable`, `circuit_open` or `not_requested` (section 4). The UI can label this as the baseline answer.
+
+`?agent=off` on the same route asks for the keyword matcher alone. The matcher answers with `fallbackReason: 'not_requested'`, whether or not a key is set, and the request makes no call, touches no breaker and writes no log line. It comes before every other check, so an open breaker still answers `not_requested`, not `circuit_open`, and a valid `x-fault` value sent with it is ignored (an invalid one is still refused with a 400 when faults are on, because the route checks its headers before it runs). `off` is the only accepted value: a client that wants the agent leaves the parameter out, and `agent=on`, `agent=` or any other value is a 400 `invalid-request`.
+
+`GET /agent/status` answers `{ agentEnabled, faultsAllowed }`: whether a key is set, and whether the service runs with `ALLOW_FAULTS=1`. It reads the configuration and never calls the model, so a client can ask on every page load, to disable a switch that cannot work (the "use the agent" switch with no key, the failure select with faults off). Its description does not name the fault header, so `/docs` still mentions the header only when faults are on (section 8).
 
 The agent's answer is built from the validated fields only: `templateId`, `rationale`, and each target's `skillId` and `level`. Nothing else the port returns reaches the response.
 
@@ -161,7 +166,7 @@ The route stores nothing and its status never depends on the LLM.
 
 The goal then leads to a path in two calls, as a client makes them: this route answers with targets, and `POST /skill-profiles/:id/learning-path` takes them in its body. The path is valid with the agent off and on, because the targets of either source go through the same checks and the same ordering (docs/domain.md).
 
-`/docs` shows three examples of the 200 response, by name: `The agent answered`, `No API key` and `The agent timed out`. A test parses each against the response schema. The two fallback examples must equal, apart from their reason, what the route really answers for the sample profile of `/docs`, and the agent example must pass the validator of section 2, so none of them can go stale.
+`/docs` shows four examples of the 200 response, by name: `The agent answered`, `No API key`, `The agent was switched off` and `The agent timed out`. A test parses each against the response schema. The three fallback examples must equal, apart from their reason, what the route really answers for the sample profile of `/docs`, and the agent example must pass the validator of section 2, so none of them can go stale.
 
 ## 7. Evals
 
@@ -185,7 +190,7 @@ A reviewer, or the demo, can make the agent fail on a running service without wa
 
 - **It is a simulated `fetch`, not a shortcut.** The adapter builds a second SDK client over a `fetch` that answers the chosen failure and never touches the network (src/agent/simulated-fault-fetch.ts). The SDK, the per-attempt abort, `judgeMessage`, the validator, the retry policy and the call facts then run unchanged, so a fault exercises the code a real failure uses. The three faults that answer with a complete reply carry the request id `req_simulated_<fault>`; `timeout` and `slow` have none, so their line has `requestId: null`, as any timeout does (section 1). `timeout` and `slow` take the real 8 seconds, because the abort is the thing they exercise; neither is retried (section 3).
 - **Off means ignored.** Unless `ALLOW_FAULTS` is `1` (surrounding whitespace is trimmed, as for the key), the route does not read the header: any value, even a nonsense one, gets the same answer as no header, and `/docs` does not mention it. With faults on, `/docs` shows an `x-fault` field, and a value outside the five above is a 400 `invalid-request`.
-- **A fault needs the agent.** With no API key, a faulted request answers `no_key` like every request without a key: there is no agent to fail. With the breaker open it answers `circuit_open`, and no call is simulated.
+- **A fault needs the agent.** With no API key, a faulted request answers `no_key` like every request without a key: there is no agent to fail. With the breaker open it answers `circuit_open`, and no call is simulated. With `?agent=off` it answers `not_requested` and a valid header value is ignored (section 6).
 - **The breaker is the real one.** It is shared, so three `x-fault: timeout` requests in a row pause the agent for 60 seconds for every request, and the next request without a header gets `circuit_open`. That is how to demonstrate the breaker. The other three faults reset the count (section 4), and the reset is real too: with faults on, a `refusal`, `malformed` or `unknown_skill` request wipes out the count of real failures, and once a pause has ended it closes the breaker without a real probe. The `circuit_open` line of a request without the header has no `injectedFault`, because that request asked for no fault; the earlier `warn` lines, which have it, say why the agent is paused.
 - **A simulated failure never passes for a real one.** Every log line of a faulted request carries `injectedFault` (section 5), and the service writes one `warn` line at start-up when faults are on.
 - **Never switch it on where users are.** The header lets any caller pause the agent for everyone, which is why it is off by default and has no other way in. The tests have their own double of the network, tests/support/fault-fetch.ts, which fails the real adapter at the HTTP level (section 4); this section is the switch for the running service.

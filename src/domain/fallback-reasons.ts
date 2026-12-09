@@ -9,6 +9,7 @@ export const FALLBACK_REASONS = [
   'unknown_id',
   'unavailable',
   'circuit_open',
+  'not_requested',
 ] as const;
 
 export type FallbackReason = (typeof FALLBACK_REASONS)[number];

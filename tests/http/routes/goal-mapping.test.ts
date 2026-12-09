@@ -55,8 +55,8 @@ describe('goal mapping routes', () => {
     return response.json<{ id: number }>().id;
   };
 
-  const mapGoal = (app: App, id: number | string) =>
-    app.inject({ method: 'GET', url: `/skill-profiles/${String(id)}/goal-mapping` });
+  const mapGoal = (app: App, id: number | string, query = '') =>
+    app.inject({ method: 'GET', url: `/skill-profiles/${String(id)}/goal-mapping${query}` });
 
   // One breaker per service, as createService builds it: the requests of an app share it.
   const withAgent =
@@ -120,6 +120,22 @@ describe('goal mapping routes', () => {
       });
     });
 
+    it('answers not_requested, not no_key, for ?agent=off when no agent is configured', async () => {
+      const app = await build();
+      const id = await createProfile(app, profileWithGoal('role', 'AI engineer building RAG apps'));
+
+      const response = await mapGoal(app, id, '?agent=off');
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json<GoalMappingAnswer>()).toEqual({
+        templateId: 'ai-engineer-rag',
+        targets: AI_ENGINEER_RAG_TARGETS,
+        rationale: null,
+        source: 'fallback',
+        fallbackReason: 'not_requested',
+      });
+    });
+
     describe('with an LLM configured', () => {
       const RAG_GOAL_TEXT = 'AI engineer building RAG apps';
       const keywordAnswer = (fallbackReason: FallbackReason): GoalMappingAnswer => ({
@@ -164,6 +180,32 @@ describe('goal mapping routes', () => {
 
           expect(response.statusCode).toBe(200);
           expect(response.json<GoalMappingAnswer>()).toEqual(keywordAnswer(reason));
+        },
+      );
+
+      it('answers from the keywords with the reason not_requested for ?agent=off, and never calls the LLM', async () => {
+        const llm = createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING });
+        const app = await build(withAgent(llm));
+
+        const response = await mapGoal(app, await createRagProfile(app), '?agent=off');
+
+        expect(response.statusCode).toBe(200);
+        expect(response.json<GoalMappingAnswer>()).toEqual(keywordAnswer('not_requested'));
+        expect(llm.goalTexts).toEqual([]);
+      });
+
+      it.each(['?agent=on', '?agent=maybe', '?agent='])(
+        'answers 400 for %s, since off is the only value',
+        async (query) => {
+          const llm = createFakeLlm({ mapping: FULLSTACK_TYPESCRIPT_MAPPING });
+          const app = await build(withAgent(llm));
+
+          const response = await mapGoal(app, await createRagProfile(app), query);
+
+          expect(response.statusCode).toBe(400);
+          expect(response.json<ErrorBody>().code).toBe('invalid-request');
+          expect(response.json<ErrorBody>().issues?.[0]).toMatch(/^querystring\/agent/);
+          expect(llm.goalTexts).toEqual([]);
         },
       );
 
@@ -257,6 +299,15 @@ describe('goal mapping routes', () => {
         example.source === 'fallback' ? [example.fallbackReason] : [],
       );
       expect(reasons).toEqual(expect.arrayContaining(['no_key', 'timeout']));
+    });
+
+    it('show the fallback reason not_requested, for a request with ?agent=off', async () => {
+      const { examples } = await examplesOf(await build());
+
+      const reasons = examples.flatMap((example) =>
+        example.source === 'fallback' ? [example.fallbackReason] : [],
+      );
+      expect(reasons).toContain('not_requested');
     });
 
     // The persona of the /skill-profiles example is the one the examples describe. Each fallback
