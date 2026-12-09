@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { GOAL_COMPARISON_CASES } from '../../../src/agent/evals/goal-comparison-cases.ts';
+import { GOAL_HOLDOUT_CASES } from '../../../src/agent/evals/goal-holdout-cases.ts';
 import { runEvalGoals } from '../../../src/agent/evals/run-eval-goals.ts';
 import { createFaultFetch } from '../../support/fault-fetch.ts';
 
@@ -77,5 +78,49 @@ describe('runEvalGoals', () => {
 
     expect(result.stdout).not.toContain(TEST_KEY);
     expect(result.stderr).not.toContain(TEST_KEY);
+  });
+
+  describe('with the argument holdout', () => {
+    it('asks about the 3 sealed goals only, and reports them and not the ten compared goals', async () => {
+      const reply = JSON.stringify({
+        templateId: null,
+        rationale: 'No template fits this goal.',
+        targets: [],
+      });
+      const faultFetch = createFaultFetch({ kind: 'message', text: reply });
+
+      const result = await runEvalGoals(
+        { ANTHROPIC_API_KEY: TEST_KEY },
+        faultFetch.fetch,
+        'holdout',
+      );
+
+      expect(result.exitCode).toBe(0);
+      expect(faultFetch.requests).toHaveLength(3);
+      expect(result.stdout).toContain('Agent answered itself: 3 of 3');
+      for (const { goalText } of GOAL_HOLDOUT_CASES) {
+        expect(result.stdout).toContain(goalText);
+      }
+      for (const { goalText } of GOAL_COMPARISON_CASES) {
+        expect(result.stdout).not.toContain(goalText);
+      }
+    });
+  });
+
+  // With a key, so that the zero requests show the argument is refused before any call and not
+  // merely that there was no key to call with.
+  it('exits 2 with the usage, and makes no call, when the argument is unknown', async () => {
+    const faultFetch = createFaultFetch({ kind: 'http-error', status: 401 });
+
+    const result = await runEvalGoals(
+      { ANTHROPIC_API_KEY: TEST_KEY },
+      faultFetch.fetch,
+      'nonsense',
+    );
+
+    expect(result.exitCode).toBe(2);
+    expect(result.stderr).toMatch(/^Unknown argument "nonsense"\. Usage: .+ \[holdout\]\n$/);
+    expect(result.stdout).toBe('');
+    expect(faultFetch.requests).toHaveLength(0);
   });
 });

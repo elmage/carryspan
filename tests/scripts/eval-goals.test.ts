@@ -19,3 +19,30 @@ describe('scripts/eval-goals.ts without an API key', () => {
     SCRIPT_TIMEOUT_MILLISECONDS,
   );
 });
+
+describe('scripts/eval-goals.ts with an argument', () => {
+  it(
+    'exits 2 and prints the usage, not the missing key, when the argument is unknown',
+    () => {
+      const { status, stdout, stderr } = runScriptWith('scripts/eval-goals.ts', {}, ['nonsense']);
+
+      expect(status).toBe(2);
+      expect(stderr).toMatch(/^Unknown argument "nonsense"\. Usage: .+ \[holdout\]\n$/);
+      expect(stdout).toBe('');
+    },
+    SCRIPT_TIMEOUT_MILLISECONDS,
+  );
+
+  // A guard: it fails if a later change refuses holdout.
+  it(
+    'accepts the argument holdout and then stops for lack of a key',
+    () => {
+      const { status, stdout, stderr } = runScriptWith('scripts/eval-goals.ts', {}, ['holdout']);
+
+      expect(status).toBe(1);
+      expect(stderr).toMatch(/^ANTHROPIC_API_KEY is not set: .+\n$/);
+      expect(stdout).toBe('');
+    },
+    SCRIPT_TIMEOUT_MILLISECONDS,
+  );
+});

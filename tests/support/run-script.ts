@@ -15,8 +15,12 @@ export interface ScriptRun {
 // Runs the real script with an environment of its own and without an --env-file flag, so no .env
 // and no setting in the shell of whoever runs the tests can reach it, and a key can never turn a
 // test into a call to the real API.
-export function runScriptWith(scriptPath: string, environment: Record<string, string>): ScriptRun {
-  const result = spawnSync(process.execPath, [scriptPath], {
+export function runScriptWith(
+  scriptPath: string,
+  environment: Record<string, string>,
+  scriptArguments: readonly string[] = [],
+): ScriptRun {
+  const result = spawnSync(process.execPath, [scriptPath, ...scriptArguments], {
     cwd: REPO_ROOT,
     env: environment,
     encoding: 'utf8',
