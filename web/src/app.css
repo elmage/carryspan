@@ -1,0 +1,220 @@
+/*
+ * Direction: Swiss / editorial. Warm paper, near-black ink, one ultramarine accent that marks
+ * state (focus, the primary action, links between steps). Serif display type against a system
+ * sans body. The font stacks are local on purpose: the CSP of the built UI is default-src 'self'.
+ */
+:root {
+  color-scheme: light;
+
+  --color-paper: oklch(97.5% 0.012 85);
+  --color-surface: oklch(99.5% 0.004 85);
+  --color-ink: oklch(21% 0.02 265);
+  --color-muted: oklch(44% 0.02 265);
+  --color-rule: oklch(84% 0.014 85);
+  --color-accent: oklch(46% 0.19 265);
+  --color-accent-strong: oklch(36% 0.19 265);
+  --color-on-accent: oklch(99% 0 0);
+  --color-note-surface: oklch(94% 0.03 265);
+  --color-warning-surface: oklch(93% 0.08 85);
+  --color-warning-ink: oklch(33% 0.08 65);
+  --color-error-surface: oklch(94% 0.04 25);
+  --color-error-ink: oklch(38% 0.16 25);
+  --color-disabled: oklch(60% 0.01 265);
+
+  --font-body: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+
+  --text-small: 0.875rem;
+  --text-base: clamp(1rem, 0.96rem + 0.2vw, 1.0625rem);
+  --text-chapter: clamp(1.75rem, 1.3rem + 1.6vw, 2.5rem);
+  --text-numeral: clamp(3rem, 2rem + 4vw, 5rem);
+  --text-title: clamp(2.5rem, 1.6rem + 4vw, 4.5rem);
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-chapter: clamp(2.5rem, 2rem + 3vw, 4.5rem);
+
+  --radius-control: 0.25rem;
+  --column-width: 46rem;
+  --duration-fast: 150ms;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font: var(--text-base) / 1.55 var(--font-body);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+h3 {
+  font-size: 1.375rem;
+  margin-bottom: var(--space-3);
+}
+
+h4 {
+  font-size: 1.0625rem;
+  margin: var(--space-6) 0 var(--space-2);
+}
+
+p {
+  margin: 0 0 var(--space-3);
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Form controls: one look for every section, so the components only add layout. */
+label {
+  display: block;
+  margin-bottom: var(--space-1);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+input[type='text'],
+select {
+  width: 100%;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid var(--color-muted);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: inherit;
+  font: inherit;
+}
+
+fieldset {
+  min-width: 0;
+  margin: 0 0 var(--space-6);
+  padding: 0;
+  border: 0;
+}
+
+legend {
+  margin-bottom: var(--space-2);
+  padding: 0;
+  font-weight: 600;
+}
+
+button {
+  padding: 0.5rem 1rem;
+  border: 1.5px solid var(--color-ink);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast),
+    color var(--duration-fast);
+}
+
+button:hover:not(:disabled) {
+  background: var(--color-ink);
+  color: var(--color-paper);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+button:disabled {
+  border-color: var(--color-disabled);
+  color: var(--color-disabled);
+  cursor: not-allowed;
+}
+
+button.primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+button.primary:hover:not(:disabled) {
+  border-color: var(--color-accent-strong);
+  background: var(--color-accent-strong);
+  color: var(--color-on-accent);
+}
+
+button.primary:disabled {
+  border-color: var(--color-disabled);
+  background: var(--color-disabled);
+  color: var(--color-on-accent);
+}
+
+button.quiet {
+  padding: 0.125rem 0.25rem;
+  border-color: transparent;
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+
+button.quiet:hover:not(:disabled) {
+  background: transparent;
+  color: var(--color-accent-strong);
+}
+
+/* Shared layout of the forms. */
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: var(--space-4);
+  align-items: end;
+}
+
+.field-wide {
+  grid-column: 1 / -1;
+}
+
+.hint {
+  color: var(--color-muted);
+}
+
+.entry-list {
+  margin: var(--space-4) 0;
+  padding: 0;
+  border-top: 1px solid var(--color-rule);
+  list-style: none;
+}
+
+.entry-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-rule);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button {
+    transition: none;
+  }
+
+  button:active:not(:disabled) {
+    transform: none;
+  }
+}
