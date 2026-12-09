@@ -2,7 +2,7 @@
 
 |                                 |                                                                           |
 | ------------------------------- | ------------------------------------------------------------------------- |
-| Stack you built in              | TypeScript (Node.js)                                                      |
+| Stack you built in              | TypeScript on Node.js 26, pnpm, Fastify 5, Zod 4, SQLite (Drizzle, better-sqlite3), Vitest, Svelte 5 with Vite |
 | Interface (API, CLI, UI, other) | HTTP API with OpenAPI docs, thin Svelte UI                                |
 | Coding agent(s) and model(s)    | Claude Code (Opus 5.5, Sonnet 5.5)                                        |
 | LLM used in the agent feature   | Claude Haiku 5.5 (goal mapping); plan personalization was planned, not built |
