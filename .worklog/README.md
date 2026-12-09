@@ -5,13 +5,13 @@
 | Stack you built in              | TypeScript (Node.js)                                                      |
 | Interface (API, CLI, UI, other) | HTTP API with OpenAPI docs, thin Svelte UI                                |
 | Coding agent(s) and model(s)    | Claude Code (Opus 5.5, Sonnet 5.5)                                        |
-| LLM used in the agent feature   | Claude Haiku 5.5 (goal mapping), Claude Sonnet 5.5 (plan personalization) |
-| Extensions built, if any        |                                                                           |
+| LLM used in the agent feature   | Claude Haiku 5.5 (goal mapping); plan personalization was planned, not built |
+| Extensions built, if any        | Built: fault injection (D19), agent status route and toggle (D21). Skipped: daily budget, Markdown export |
 
 ## Decisions
 ### D1. Build in TypeScript on Node.js, not Python
 - **When:** day 1 · **Area:** tooling
-- **Context:** From my PHP home stack, the Close tier allows TypeScript (Node.js) or Python, scored the same way.
+- **Context:** The Close tier allows TypeScript (Node.js) or Python, scored the same way.
 - **Options considered:** TypeScript on Node.js with Fastify; Python with FastAPI.
 - **Choice:** TypeScript on Node.js 26 with Fastify and Zod.
 - **Why:** Idiom is scored, and I review Node code faster and more critically than Python, so I can check the agent's output in three days. Trade-off: less new-stack learning.
@@ -88,7 +88,7 @@
 - **Choice:** Integer scale 0 to 4, 0 never stored. Hard prerequisites only from `data/skill-overlay.json` (16 entries, 17 edges); parents give a soft sort preference, a transfer discount and a warning. Effort is 8, 16, 32 and 64 hours per level step, minus 25% when the parent is known or 15% when a sibling is known (level 2+), rounded once per skill.
 - **Why:** Integers compare and subtract; the names are labels. The data shows parents are not prerequisites (Next.js sits under Node.js but needs React.js), so only written edges may block. Constants keep paths reproducible and testable offline, and the LLM can refine them later. Trade-offs: hours and discounts are estimates, not measurements; with 17 edges most of the 100 skills have no overlay prerequisite.
 - **Agent's role:** I asked Claude Code to list candidate cross-branch edges from the real skill IDs and wait for my pick. It proposed 20 candidates with 23 edges; I kept 17 and dropped 6 (OpenAI API, FastAPI and Microservices -> REST API; Microservices -> Docker; Data Engineering -> Python; Docker -> Linux) by the rule that an edge must be a hard prerequisite. Claude then updated the spec. My plan fixed the structure; Claude chose the numbers (hours, discounts, the 250-hour warning), took the overlay file name from AGENTS.md instead of the plan input and wrote the gap rules. A subagent reviewed the spec twice and Claude fixed the ambiguities it found; I approved the plan unchanged.
-- **Commits:** 83059a9, b21a354, 360cda2, d7b3183, 4759105, 5d600df
+- **Commits:** 5d600df, 4759105, d7b3183, 360cda2, b21a354
 ### D11. Skill graph: a pure builder in the domain, file reading outside it, and its own error for skills.json
 - **When:** day 2 · **Area:** architecture
 - **Context:** The skill graph must load and validate data/skills.json at start-up and merge the overlay. Lint bans `node:fs` in `src/domain`, and docs/domain.md said every start-up failure throws `InvalidOverlayError`, which would mislabel a duplicate skill ID.
@@ -128,7 +128,7 @@
 - **Choice:** `AggregateError([startUpError, closeError], 'Start-up failed and the database did not close')`, start-up error first. If the close succeeds, the original error is rethrown unchanged.
 - **Why:** Neither error is lost and the start-up error keeps its stack. No logger exists at that point, so logging had no clean place. `describeStartupError` needed no change because `util.inspect` prints every inner error. Trade-off: the thrown error is no longer the original, so a caller checking its type must look in `errors`.
 - **Agent's role:** Claude raised the gap and two options and left the call to me. I chose the `AggregateError` and had it built test-first. idiom-reviewer pointed out the choice belonged in this log.
-- **Commits:** 4c25913, 7066311 · **Looking back:**
+- **Commits:** 7066311 · **Looking back:** `createService` in `src/create-service.ts` still throws the `AggregateError` when the close fails too.
 ### D16. Goal mapping runs on Claude Haiku 5.5 at low effort, with a 2048 token cap
 - **When:** day 4 · **Area:** LLM integration
 - **Context:** Goal mapping reads a free-text goal and picks one of five templates, with targets from the 100-skill catalog. It runs inside `GET /skill-profiles/:id/goal-mapping`, so a person waits, and each request costs a call (nothing is cached). The keyword matcher answers whenever the call fails.
@@ -136,7 +136,7 @@
 - **Choice:** `claude-haiku-5-5`, effort `low`, `max_tokens` 2048, all constants in `src/config.ts`. No temperature, top_p, top_k or forced `tool_choice`.
 - **Why:** Latency, because the call sits inside a GET; cost, because every request costs a call; and a small task: picking a template from a known catalog is a short classification, and the validator rejects any unknown template or skill id; the eval cases will measure the picks. The cap is 2048 because Haiku 5.5 thinks by default and thinking counts against it, so a tight cap could cut the reply off. Trade-off: a smaller model may pick wrongly on a vague goal, and the person edits the suggestion. I have not run `pnpm eval` with a key yet, so the choice is not measured.
 - **Agent's role:** I named Haiku. Claude Code proposed effort `low` and the 2048 cap in its plan; I approved the plan and took the settings as built.
-- **Commits:** 403ad87, 36750a9 · **Looking back:**
+- **Commits:** 36750a9 · **Looking back:** The model, effort and token cap are still the constants in `src/config.ts`; `pnpm eval` has not been run with a key in this log.
 ### D17. One abort budget for the whole Claude call: the timeout per attempt multiplied by the number of attempts
 - **When:** day 4 · **Area:** error handling
 - **Context:** The SDK's timeout (10 s per attempt, one retry) stops when the response headers arrive, and the SDK obeys a `Retry-After` of any length. The failure-auditor showed a long `Retry-After`, or a body that stalls after the headers, could hold the GET for minutes.
@@ -144,7 +144,7 @@
 - **Choice:** `AbortSignal.timeout(timeout × (retries + 1))` on every call, 20 s by default. It also ends the sleep before a retry and the body read. A call that runs out is a `timeout` failure and the keyword matcher answers.
 - **Why:** It bounds the GET at 20 s, keeps the retry for a 5xx or dropped connection, and adds no setting that could disagree with the other two. Trade-offs I accept: a 429 whose `Retry-After` exceeds the budget is logged `timeout` with no request id, not `rate-limited`, and still holds the GET for the full 20 s.
 - **Agent's role:** The failure-auditor, a Claude Code subagent, found the unbounded wait. Claude Code proposed the budget and built it test-first with a fault test per way to spend it; I took it as built.
-- **Commits:** 403ad87, 36750a9 · **Looking back:** Replaced by D18
+- **Commits:** 36750a9 · **Looking back:** Replaced by D18; the 20 s budget is gone and `src/config.ts` sets 8 s per attempt.
 ### D18. The agent layer fails safely: its own retry policy, and a breaker that a reply from the model never trips
 - **When:** day 4 · **Area:** error handling
 - **Context:** D17 bounded the call at 20 s and left retries to the SDK. A dead API still cost every request the full wait, and a response could not say why the keyword matcher answered. My task asked for 8 s per call, one retry only on a network error or 5xx, a pause after 3 failures in a row, and a `fallbackReason` on every fallback.
@@ -152,7 +152,7 @@
 - **Choice:** The adapter retries, not the SDK: 8 s per attempt, body included, one immediate retry, only after a dropped connection or a 5xx. A timeout, 4xx or bad reply is not retried. After 3 failures in a row the LLM is skipped for 60 s, in memory; a reply that arrived (refusal, malformed, unknown id) resets the count. Fallback answers gain `fallbackReason` with one extra reason, `unavailable`, and `source: 'keywords'` becomes `'fallback'`. One table holds every failure rule (docs/agent.md section 4). Replaces D17.
 - **Why:** The pause stops a dead API from costing every request the wait. Any user can make the model refuse, so counting refusals would let one user switch the agent off for everyone. A timeout is not retried because an API that took 8 s once rarely answers faster, and a second wait doubles the GET's delay. `unavailable` keeps a 5xx from being called `timeout`. One table keeps docs, code and tests aligned. Trade-offs: worst case 16 s, when a 5xx comes late and the retry then hangs; no single probe, so requests at the end of a pause may all go through; a 4xx counts toward the breaker, safe only because `toWellFormed` closes the one 400 a user could cause (a lone surrogate in the goal text), and whether it should stay is not settled.
 - **Agent's role:** Claude Code read src/agent and the failure-auditor definition and proposed the plan. My task said 8 s per call; it proposed per attempt and the extra reason, and I took both and the breaker rule. I overruled nothing. The failure-auditor then found gaps fixed before the commit: the SDK's connect timeout, the lone surrogate, and a pause a late failure could extend.
-- **Commits:** d6e5843, 690740b · **Looking back:**
+- **Commits:** 690740b · **Looking back:** The rules live in `src/agent/failure-policy.ts` and `src/agent/circuit-breaker.ts`, each with a test in `tests/agent/`.
 ### D19. Fault injection simulates failures at the fetch level, behind ALLOW_FAULTS=1
 - **When:** day 4 · **Area:** error handling
 - **Context:** The fail-safe layer (D18) could only be exercised from tests, so a reviewer could not trigger a failure on the running service. My task asked for an `x-fault` header (timeout, malformed, refusal, unknown_skill, slow), active only with `ALLOW_FAULTS=1`, plus `source` and `fallbackReason` examples in `/docs`.
@@ -160,7 +160,7 @@
 - **Choice:** A second client whose `fetch` returns the simulated failure, so the SDK, abort, retry policy, validator and `judgeMessage` run unchanged and the real model is never called. Two routes stay. `slow` sends headers at once and stalls the body until the 8 s abort (`timeout`); `timeout` sends nothing. With no key a faulted request answers `no_key`. The breaker is the real one. The header is in the route schema and `/docs` only when faults are on (a bad value is a 400), and faulted log lines carry `injectedFault`.
 - **Why:** A fault that skips the SDK and validator would test a copy of the failure path. Two routes keep the examples on the mapping route (D13). Without a key the agent is off, so there is nothing to fail. The shared breaker makes the pause demonstrable: three `timeout` requests, then one without the header gives `circuit_open`. Trade-offs: while faults are on, that pause hits every request for 60 s; a faulted malformed, refusal or unknown_skill reply resets the real failure count; `timeout` and `slow` cost the real 8 s (docs/agent.md section 8).
 - **Agent's role:** Claude put the routes, `slow` and no-key questions to me with a recommendation each; I took all three and approved the plan. Claude proposed the fetch-level simulation, the shared breaker, the schema-only header and `injectedFault`. The failure-auditor and idiom-reviewer found gaps fixed before the commit: the undocumented breaker side effect, a simulated request id set on every fault, and two log lines lacking `injectedFault`.
-- **Commits:** 5f2e943, 90e16bf · **Looking back:**
+- **Commits:** 90e16bf · **Looking back:** The simulated fetch is `src/agent/simulated-fault-fetch.ts`, with a test in `tests/agent/`.
 ### D20. The UI bundles data/skills.json for skill names instead of a skills route
 - **When:** day 5 · **Area:** interface
 - **Context:** The profile and gap forms need skill pickers, and gap warnings name skills. No route lists skills, the API answers with ids only, and this task allowed no new backend routes.
@@ -168,7 +168,7 @@
 - **Choice:** `web/` imports data/skills.json at build time (`web/src/lib/bundled-skills.ts`), and a small Zod schema in `skill-catalog.ts` validates it and throws on a malformed file. Pickers, the saved profile, targets and warnings show names; an id the file lacks reads "skill 999".
 - **Why:** A new route broke the no-new-routes rule, raw ids like 1336 would make the demo unreadable, and the file is 6.8 KB of read-only input with no new server code. Trade-offs: a second exception to "the UI talks to the service only through the HTTP API" (after D9); names can drift if the service runs with a different skills.json than the UI was built with; a bad file fails on page load. A test checks the bundle: 100 skills, each id once, every parent exists.
 - **Agent's role:** Claude found that nothing lists skills, put the three options to me with the bundle as its recommendation and flagged the architecture exception. I accepted it unchanged. Claude wrote the catalog and its tests test-first.
-- **Commits:** 90349ff, 90e16bf · **Looking back:**
+- **Commits:** 90e16bf · **Looking back:** The bundle is `web/src/lib/bundled-skills.ts`, checked by `tests/web/lib/skill-catalog.test.ts`.
 
 ### D21. The UI asks the API about the agent: a status route, and `agent=off` on goal mapping
 - **When:** day 5 · **Area:** interface
@@ -177,7 +177,7 @@
 - **Choice:** `GET /agent/status` answers `{ agentEnabled, faultsAllowed }`. `GET /skill-profiles/:id/goal-mapping?agent=off` makes the matcher answer with the new reason `not_requested`: no LLM call, no breaker use, no log line, and a valid `x-fault` is ignored. `/agent` joins the vite proxy list.
 - **Why:** Both facts are runtime settings of the service, so only the service can state them. Skipping the agent on the server keeps the badge and reason true: an agent answer that was hidden would still cost a call and could trip the breaker. `no_key` would say something false, so `not_requested` is a separate reason. Trade-offs: a new route and an eighth reason in the contract; the UI cannot tell "no key" from "status unreachable" except by the note it shows.
 - **Agent's role:** My task named `/agent/status`, which did not exist, and a toggle with no server meaning. Claude Code found both gaps while planning and put four questions to me with a recommendation each; I took all four and approved the plan. It built the server side test-first, and the failure-auditor found a stale example count, a weak breaker assertion and a missing null-agent case, fixed before the commit.
-- **Commits:** 4231293 · **Looking back:**
+- **Commits:** 4453803 · **Looking back:** `GET /agent/status` is `src/http/routes/agent-status.ts`, and `not_requested` is set in `src/agent/map-goal.ts`.
 
 ## Anything else
-- Written after their code: D10 (83059a9, carries `Decision: D2`), D15 (4c25913, no trailer), D16 and D17 (403ad87, `Decision: D2`), D18 (d6e5843, `Decision: D2`), D19 (5f2e943, `Decision: D2`), D20 (90349ff, `Decision: D3`), D21 (4231293, `Decision: D3`). The commit that adds each entry carries its `Decision: Dn`, as does every later commit that carries it out. D18 replaces D17's call budget: the code no longer has one.
+- Written after their code: the code commits for D10 (83059a9), D15 (4c25913), D16 and D17 (403ad87), D18 (d6e5843), D19 (5f2e943), D20 (90349ff) and D21 (4231293) carry another decision's trailer or none, so "Commits" lists only the commits whose trailer names the entry. D18 replaces D17's call budget: the code no longer has one.
